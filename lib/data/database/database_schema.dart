@@ -1,5 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
+import '../../models/system_group.dart';
+
 class DatabaseSchema {
   DatabaseSchema._();
 
@@ -37,23 +39,17 @@ class DatabaseSchema {
   // System groups
   // --------------------------------------------------
 
-  static const List<String> itemGroupIds = [
-    'clothes',
-    'footwear',
-    'accessories',
-    'bags',
-    'fragrances',
-    'cosmetics',
-  ];
+  static final List<String> itemGroupIds = List<String>.unmodifiable(
+    SystemGroup.values.where((group) => group.isItem).map((group) => group.id),
+  );
 
-  static const List<String> styleGroupIds = [
-    'hair',
-    'nails',
-    'makeup',
-    'beard',
-  ];
+  static final List<String> styleGroupIds = List<String>.unmodifiable(
+    SystemGroup.values.where((group) => group.isStyle).map((group) => group.id),
+  );
 
-  static const List<String> groupIds = [...itemGroupIds, ...styleGroupIds];
+  static final List<String> groupIds = List<String>.unmodifiable(
+    SystemGroup.values.map((group) => group.id),
+  );
 
   // --------------------------------------------------
   // Physical tables
