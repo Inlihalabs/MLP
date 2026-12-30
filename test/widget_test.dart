@@ -1,30 +1,38 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:my_look_planner/main.dart';
+import 'helpers/test_app.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('Application launches successfully', (tester) async {
+    await tester.pumpWidget(await createTestApp(tester));
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.text('My Look Planner'), findsOneWidget);
+    expect(find.text('Production Foundation'), findsOneWidget);
+    expect(find.text('Small Tools. Real Value.'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  testWidgets('Foundation supports portrait and landscape', (tester) async {
+    tester.view.devicePixelRatio = 1.0;
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    tester.view.physicalSize = const Size(393, 850);
+
+    await tester.pumpWidget(await createTestApp(tester));
+    await tester.pumpAndSettle();
+
+    expect(find.text('My Look Planner'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(850, 393);
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('My Look Planner'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

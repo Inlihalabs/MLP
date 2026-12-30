@@ -1,0 +1,20 @@
+
+{
+  "app": {
+    "name": "My Look Planner",
+    "tagline": "Công cụ nhỏ. Giá trị thực."
+  },
+  "foundation": {
+    "title": "Nền tảng phát triển"
+  },
+  "common": {
+    "language": "Ngôn ngữ",
+    "save": "Lưu",
+    "cancel": "Hủy",
+    "ok": "OK"
+  },
+  "languages": {
+    "en": "Tiếng Anh",
+    "vi": "Tiếng Việt"
+  }
+}

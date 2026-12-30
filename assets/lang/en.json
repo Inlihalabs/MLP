@@ -1,0 +1,21 @@
+
+{
+  "app": {
+    "name": "My Look Planner",
+    "tagline": "Small Tools. Real Value."
+  },
+  "foundation": {
+    "title": "Production Foundation",
+    "fallback_test": "English fallback"
+  },
+  "common": {
+    "language": "Language",
+    "save": "Save",
+    "cancel": "Cancel",
+    "ok": "OK"
+  },
+  "languages": {
+    "en": "English",
+    "vi": "Vietnamese"
+  }
+}
