@@ -16,5 +16,10 @@
   "languages": {
     "en": "Tiếng Anh",
     "vi": "Tiếng Việt"
-  }
+  },
+  "startup": {
+    "error_title": "Không thể khởi động",
+    "error_message": "My Look Planner không thể mở cơ sở dữ liệu. Vui lòng thử lại.",
+    "retry": "Thử lại"
+    }
 }

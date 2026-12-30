@@ -17,5 +17,10 @@
   "languages": {
     "en": "English",
     "vi": "Vietnamese"
-  }
+  },
+  "startup": {
+    "error_title": "Unable to start",
+    "error_message": "My Look Planner could not open its database. Please try again.",
+    "retry": "Try again"
+    }
 }
