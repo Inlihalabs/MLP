@@ -12,6 +12,8 @@ import '../../models/collection_object.dart';
 import '../../models/plan_selection_input.dart';
 import '../../models/system_group.dart';
 import 'metadata_repository.dart';
+import '../../core/lifecycle/plan_lifecycle_rules.dart';
+import '../database/collection_cleanup.dart';
 
 class PlanningRepository {
   PlanningRepository(this._appDatabase, this._metadataRepository);
@@ -138,7 +140,16 @@ class PlanningRepository {
     return db.transaction((txn) async {
       await _validateDailyCapacity(txn, planDate);
 
-      await _validateNewSelections(txn, selectionInputs);
+      final resolvedSelections = await _resolveSelections(
+        txn,
+        selectionInputs,
+        existingObjectIds: const <int>{},
+        resultingHistorical: PlanLifecycleRules.isHistorical(
+          planDate: planDate,
+          referenceDate: referenceDate,
+          rating: rating,
+        ),
+      );
 
       final planId = await _metadataRepository.allocatePlanId(txn);
 
@@ -157,22 +168,176 @@ class PlanningRepository {
         conflictAlgorithm: ConflictAlgorithm.abort,
       );
 
-      final persistedSelections = selectionInputs
-          .map(
-            (input) => PlanSelection(
-              planId: planId,
-              objectId: input.objectId,
-              serviceCost: input.serviceCost,
-              serviceCurrency: input.serviceCurrency,
-            ),
-          )
-          .toList();
+      final persistedSelections =
+          resolvedSelections
+              .map(
+                (selection) => PlanSelection(
+                  planId: planId,
+                  objectId: selection.objectId,
+                  serviceCost: selection.serviceCost,
+                  serviceCurrency: selection.serviceCurrency,
+                ),
+              )
+              .toList()
+            ..sort((a, b) => a.objectId.compareTo(b.objectId));
 
       persistedSelections.sort((a, b) => a.objectId.compareTo(b.objectId));
 
       await _insertSelections(txn, persistedSelections);
 
       return PlanDetails(plan: plan, selections: persistedSelections);
+    });
+  }
+
+  Future<PlanDetails> updatePlan({
+    required DailyPlan plan,
+    required String referenceDate,
+    required List<PlanSelectionInput> selections,
+  }) async {
+    final selectionInputs = List<PlanSelectionInput>.unmodifiable(selections);
+
+    DomainValidation.validateEntityId(plan.planId);
+
+    _validatePlanFields(
+      planDate: plan.planDate,
+      name: plan.name,
+      note: plan.note,
+      rating: plan.rating,
+      referenceDate: referenceDate,
+    );
+
+    _validateSelectionInputs(selectionInputs);
+
+    return _appDatabase.database.transaction((txn) async {
+      final existingDetails = await _readRequiredPlanDetails(txn, plan.planId);
+
+      _validateProtectedPlanAttributes(
+        existing: existingDetails.plan,
+        updated: plan,
+      );
+
+      await _validateDailyCapacity(
+        txn,
+        plan.planDate,
+        excludedPlanId: plan.planId,
+      );
+
+      final resultingHistorical = PlanLifecycleRules.isHistorical(
+        planDate: plan.planDate,
+        referenceDate: referenceDate,
+        rating: plan.rating,
+      );
+
+      final existingObjectIds = existingDetails.selections
+          .map((selection) => selection.objectId)
+          .toSet();
+
+      final resolvedSelections = await _resolveSelections(
+        txn,
+        selectionInputs,
+        existingObjectIds: existingObjectIds,
+        resultingHistorical: resultingHistorical,
+      );
+
+      final persistedSelections =
+          resolvedSelections
+              .map(
+                (selection) => PlanSelection(
+                  planId: plan.planId,
+                  objectId: selection.objectId,
+                  serviceCost: selection.serviceCost,
+                  serviceCurrency: selection.serviceCurrency,
+                ),
+              )
+              .toList()
+            ..sort((a, b) => a.objectId.compareTo(b.objectId));
+
+      final resultingObjectIds = persistedSelections
+          .map((selection) => selection.objectId)
+          .toSet();
+
+      final removedObjectIds = existingObjectIds.difference(resultingObjectIds);
+
+      final updatedCount = await txn.update(
+        DatabaseSchema.planTable,
+        {
+          'plan_date': plan.planDate,
+          'name': plan.name,
+          'note': plan.note,
+          'rating': plan.rating,
+        },
+        where: 'plan_id = ?',
+        whereArgs: [plan.planId],
+        conflictAlgorithm: ConflictAlgorithm.abort,
+      );
+
+      if (updatedCount != 1) {
+        throw StateError('Unable to update plan ${plan.planId}.');
+      }
+
+      await _replaceSelections(
+        txn,
+        planId: plan.planId,
+        selections: persistedSelections,
+      );
+
+      await CollectionCleanup.cleanupCandidates(txn, removedObjectIds);
+
+      return PlanDetails(plan: plan, selections: persistedSelections);
+    });
+  }
+
+  Future<void> deletePlan(int planId) async {
+    DomainValidation.validateEntityId(planId);
+
+    await _appDatabase.database.transaction((txn) async {
+      final existingDetails = await _readRequiredPlanDetails(txn, planId);
+
+      final candidateObjectIds = existingDetails.selections
+          .map((selection) => selection.objectId)
+          .toSet();
+
+      final deletedCount = await txn.delete(
+        DatabaseSchema.planTable,
+        where: 'plan_id = ?',
+        whereArgs: [planId],
+      );
+
+      if (deletedCount != 1) {
+        throw StateError('Unable to delete plan $planId.');
+      }
+
+      await CollectionCleanup.cleanupCandidates(txn, candidateObjectIds);
+    });
+  }
+
+  Future<void> cleanupExpiredHistory({
+    required String cutoffDate,
+    required String referenceDate,
+  }) async {
+    DomainValidation.validateCalendarDate(cutoffDate);
+    DomainValidation.validateCalendarDate(referenceDate);
+
+    if (cutoffDate.compareTo(referenceDate) > 0) {
+      throw ArgumentError.value(
+        cutoffDate,
+        'cutoffDate',
+        'Cutoff date must not exceed reference date.',
+      );
+    }
+
+    await _appDatabase.database.transaction((txn) async {
+      // Stage 1: Remove expired Daily Plans.
+      // Associated Plan Selections are removed by FK cascade.
+      await txn.delete(
+        DatabaseSchema.planTable,
+        where: 'plan_date < ?',
+        whereArgs: [cutoffDate],
+      );
+
+      // Stage 2: Remove all unreferenced Ended Objects,
+      // including those unrelated to the expired Plans.
+      await CollectionCleanup.cleanupAllUnreferencedEndedObjects(txn);
     });
   }
 
@@ -207,28 +372,38 @@ class PlanningRepository {
 
   Future<void> _validateDailyCapacity(
     DatabaseExecutor executor,
-    String planDate,
-  ) async {
-    final rows = await executor.rawQuery(
-      '''
+    String planDate, {
+    int? excludedPlanId,
+  }) async {
+    final arguments = <Object?>[planDate];
+
+    var where = 'plan_date = ?';
+
+    if (excludedPlanId != null) {
+      DomainValidation.validateEntityId(excludedPlanId);
+
+      where += ' AND plan_id != ?';
+      arguments.add(excludedPlanId);
+    }
+
+    final rows = await executor.rawQuery('''
     SELECT COUNT(*) AS plan_count
     FROM ${DatabaseSchema.planTable}
-    WHERE plan_date = ?
-    ''',
-      [planDate],
-    );
+    WHERE $where
+    ''', arguments);
+
+    if (rows.length != 1) {
+      throw StateError('Unable to determine daily plan capacity.');
+    }
 
     final count = rows.single['plan_count'];
 
     if (count is! int || count < 0) {
-      throw StateError('Invalid daily plan count for $planDate.');
+      throw StateError('Invalid daily plan count: $count');
     }
 
     if (count >= _maxPlansPerDay) {
-      throw StateError(
-        'Daily plan limit reached for $planDate. '
-        'Maximum: $_maxPlansPerDay.',
-      );
+      throw StateError('Daily plan limit reached for $planDate.');
     }
   }
 
@@ -236,32 +411,39 @@ class PlanningRepository {
   // Transaction-aware selection validation
   // --------------------------------------------------
 
-  Future<void> _validateNewSelections(
+  Future<List<PlanSelectionInput>> _resolveSelections(
     DatabaseExecutor executor,
-    List<PlanSelectionInput> selections,
-  ) async {
+    List<PlanSelectionInput> selections, {
+    required Set<int> existingObjectIds,
+    required bool resultingHistorical,
+  }) async {
     if (selections.isEmpty) {
-      return;
+      return const [];
     }
+
+    final resolvedSelections = <PlanSelectionInput>[];
 
     for (
       var offset = 0;
       offset < selections.length;
       offset += _queryBatchSize
     ) {
-      final remaining = selections.length - offset;
+      final proposedEnd = offset + _queryBatchSize;
 
-      final batchLength = remaining < _queryBatchSize
-          ? remaining
-          : _queryBatchSize;
+      final end = proposedEnd < selections.length
+          ? proposedEnd
+          : selections.length;
 
-      final selectionBatch = selections.sublist(offset, offset + batchLength);
+      final batch = selections.sublist(offset, end);
 
-      final objectIds = selectionBatch
+      final objectIds = batch
           .map((selection) => selection.objectId)
           .toList(growable: false);
 
-      final placeholders = List.filled(objectIds.length, '?').join(', ');
+      final placeholders = List<String>.filled(
+        objectIds.length,
+        '?',
+      ).join(', ');
 
       final rows = await executor.rawQuery('''
       SELECT
@@ -275,44 +457,54 @@ class PlanningRepository {
       WHERE o.object_id IN ($placeholders)
       ''', objectIds);
 
-      final objectsById = <int, Map<String, Object?>>{};
+      final rowsByObjectId = <int, Map<String, Object?>>{};
 
       for (final row in rows) {
         final objectId = row['object_id'];
 
         if (objectId is! int || objectId <= 0) {
-          throw StateError('Invalid collection object identity.');
+          throw StateError('Invalid collection object ID: $objectId');
         }
 
-        objectsById[objectId] = row;
+        rowsByObjectId[objectId] = row;
       }
 
-      for (final selection in selectionBatch) {
-        final row = objectsById[selection.objectId];
+      for (final selection in batch) {
+        final row = rowsByObjectId[selection.objectId];
 
         if (row == null) {
           throw StateError(
-            'Selected object does not exist: '
-            '${selection.objectId}.',
+            'Collection object not found: '
+            '${selection.objectId}',
           );
         }
 
-        _validateNewSelection(selection, row);
+        final accepted = _shouldIncludeSelection(
+          selection,
+          row,
+          isExistingSelection: existingObjectIds.contains(selection.objectId),
+          resultingHistorical: resultingHistorical,
+        );
+
+        if (accepted) {
+          resolvedSelections.add(selection);
+        }
       }
     }
+
+    return List<PlanSelectionInput>.unmodifiable(resolvedSelections);
   }
 
-  static void _validateNewSelection(
+  static bool _shouldIncludeSelection(
     PlanSelectionInput selection,
-    Map<String, Object?> row,
-  ) {
+    Map<String, Object?> row, {
+    required bool isExistingSelection,
+    required bool resultingHistorical,
+  }) {
     final groupId = row['group_id'];
 
     if (groupId is! String) {
-      throw StateError(
-        'Invalid group ID for object '
-        '${selection.objectId}.',
-      );
+      throw StateError('Invalid collection object group ID: $groupId');
     }
 
     final group = SystemGroup.fromId(groupId);
@@ -321,42 +513,42 @@ class PlanningRepository {
       0 => CollectionObjectStatus.available,
       1 => CollectionObjectStatus.ended,
       _ => throw StateError(
-        'Invalid status for object '
-        '${selection.objectId}.',
+        'Invalid collection object status: '
+        '${row['status']}',
       ),
     };
 
     final groupEnabled = switch (row['group_enabled']) {
       0 => false,
       1 => true,
-      _ => throw StateError(
-        'Missing or invalid group configuration: '
-        '${group.id}.',
-      ),
+      _ => throw StateError('Invalid group configuration for $groupId.'),
     };
-
-    if (status != CollectionObjectStatus.available) {
-      throw StateError(
-        'Selected object is not available: '
-        '${selection.objectId}.',
-      );
-    }
-
-    if (!groupEnabled) {
-      throw StateError(
-        'Selected object belongs to a disabled group: '
-        '${group.id}.',
-      );
-    }
 
     if (group.isItem &&
         (selection.serviceCost != null || selection.serviceCurrency != null)) {
       throw ArgumentError(
         'Item selections cannot contain service costs '
-        'or service currencies: '
-        '${selection.objectId}.',
+        'or service currencies.',
       );
     }
+
+    final selectable =
+        status == CollectionObjectStatus.available && groupEnabled;
+
+    if (selectable) {
+      return true;
+    }
+
+    if (!isExistingSelection) {
+      throw StateError(
+        'Collection object ${selection.objectId} '
+        'is not available for selection.',
+      );
+    }
+
+    // Existing unavailable references may only remain
+    // in historical plans.
+    return resultingHistorical;
   }
 
   // --------------------------------------------------
@@ -370,17 +562,14 @@ class PlanningRepository {
     required int rating,
     required String referenceDate,
   }) {
-    DomainValidation.validateCalendarDate(planDate);
-    DomainValidation.validateCalendarDate(referenceDate);
     DomainValidation.validateName(name);
     DomainValidation.validateNote(note);
-    DomainValidation.validateRating(rating);
 
-    final isFuture = planDate.compareTo(referenceDate) > 0;
-
-    if (isFuture && rating != 0) {
-      throw ArgumentError('Future plans cannot be rated.');
-    }
+    PlanLifecycleRules.validateRatingForDate(
+      planDate: planDate,
+      referenceDate: referenceDate,
+      rating: rating,
+    );
   }
 
   static void _validateSelectionInputs(List<PlanSelectionInput> selections) {
@@ -542,5 +731,32 @@ class PlanningRepository {
         'immediately after today.',
       );
     }
+  }
+
+  static void _validateProtectedPlanAttributes({
+    required DailyPlan existing,
+    required DailyPlan updated,
+  }) {
+    if (existing.planId != updated.planId) {
+      throw StateError('Plan ID cannot be changed.');
+    }
+
+    if (existing.createdAt != updated.createdAt) {
+      throw StateError('Plan creation timestamp cannot be changed.');
+    }
+  }
+
+  Future<void> _replaceSelections(
+    Transaction txn, {
+    required int planId,
+    required List<PlanSelection> selections,
+  }) async {
+    await txn.delete(
+      DatabaseSchema.selectionTable,
+      where: 'plan_id = ?',
+      whereArgs: [planId],
+    );
+
+    await _insertSelections(txn, selections);
   }
 }

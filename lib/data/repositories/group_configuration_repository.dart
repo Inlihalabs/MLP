@@ -5,6 +5,8 @@ import '../../models/system_group.dart';
 import '../database/app_database.dart';
 import '../database/database_schema.dart';
 import '../mappers/sqflite_model_mapper.dart';
+import '../../core/validation/domain_validation.dart';
+import '../database/plan_lifecycle_sql.dart';
 
 class GroupConfigurationRepository {
   GroupConfigurationRepository(this._appDatabase);
@@ -76,6 +78,67 @@ class GroupConfigurationRepository {
       if (updatedCount != 1) {
         throw StateError('Failed to enable system group: ${group.id}.');
       }
+    });
+  }
+
+  Future<void> disableGroup({
+    required SystemGroup group,
+    required String referenceDate,
+  }) async {
+    DomainValidation.validateCalendarDate(referenceDate);
+
+    await _appDatabase.database.transaction((txn) async {
+      final configurations = await _readAllConfigurations(txn);
+
+      final target = configurations.singleWhere(
+        (configuration) => configuration.group == group,
+      );
+
+      // Repeated Disable is a successful no-op.
+      if (!target.enabled) {
+        return;
+      }
+
+      // At least one System Group must remain enabled.
+      final enabledCount = configurations
+          .where((configuration) => configuration.enabled)
+          .length;
+
+      if (enabledCount <= 1) {
+        throw StateError('At least one group must remain enabled.');
+      }
+
+      // Stage 1: Disable the target Group.
+      final updatedCount = await txn.update(
+        DatabaseSchema.configurationTable,
+        {'enabled': 0},
+        where: 'group_id = ? AND enabled = 1',
+        whereArgs: [group.id],
+        conflictAlgorithm: ConflictAlgorithm.abort,
+      );
+
+      if (updatedCount != 1) {
+        throw StateError('Unable to disable group ${group.id}.');
+      }
+
+      // Stage 2: Remove Active Plan selections belonging
+      // to the disabled Group.
+      await txn.rawDelete(
+        '''
+      DELETE FROM ${DatabaseSchema.selectionTable}
+      WHERE object_id IN (
+        SELECT object_id
+        FROM ${DatabaseSchema.collectionTable}
+        WHERE group_id = ?
+      )
+      AND plan_id IN (
+        SELECT plan_id
+        FROM ${DatabaseSchema.planTable}
+        WHERE ${PlanLifecycleSql.active()}
+      )
+      ''',
+        [group.id, ...PlanLifecycleSql.arguments(referenceDate)],
+      );
     });
   }
 

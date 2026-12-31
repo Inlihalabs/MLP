@@ -7,6 +7,8 @@ import '../database/app_database.dart';
 import '../database/database_schema.dart';
 import '../mappers/sqflite_model_mapper.dart';
 import 'metadata_repository.dart';
+import '../database/collection_cleanup.dart';
+import '../database/plan_lifecycle_sql.dart';
 
 class CollectionRepository {
   CollectionRepository(this._appDatabase, this._metadataRepository);
@@ -156,6 +158,47 @@ class CollectionRepository {
       }
 
       return object;
+    });
+  }
+
+  Future<void> endObject({
+    required int objectId,
+    required String referenceDate,
+  }) async {
+    DomainValidation.validateEntityId(objectId);
+    DomainValidation.validateCalendarDate(referenceDate);
+
+    await _appDatabase.database.transaction((txn) async {
+      final existingObject = await _readRequiredObject(txn, objectId);
+
+      if (existingObject.isAvailable) {
+        final updatedCount = await txn.update(
+          DatabaseSchema.collectionTable,
+          {'status': 1},
+          where: 'object_id = ? AND status = 0',
+          whereArgs: [objectId],
+          conflictAlgorithm: ConflictAlgorithm.abort,
+        );
+
+        if (updatedCount != 1) {
+          throw StateError('Unable to end collection object $objectId.');
+        }
+      }
+
+      await txn.rawDelete(
+        '''
+      DELETE FROM ${DatabaseSchema.selectionTable}
+      WHERE object_id = ?
+        AND plan_id IN (
+          SELECT plan_id
+          FROM ${DatabaseSchema.planTable}
+          WHERE ${PlanLifecycleSql.active()}
+        )
+      ''',
+        [objectId, ...PlanLifecycleSql.arguments(referenceDate)],
+      );
+
+      await CollectionCleanup.cleanupCandidates(txn, [objectId]);
     });
   }
 
