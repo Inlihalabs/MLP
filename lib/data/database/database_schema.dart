@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../../models/system_group.dart';
+import '../../core/validation/domain_validation.dart';
 
 class DatabaseSchema {
   DatabaseSchema._();
@@ -26,7 +27,7 @@ class DatabaseSchema {
   // --------------------------------------------------
 
   static const int monetaryScale = 1000;
-  static const int maxMonetaryValue = 999999999999;
+  static const int maxMonetaryValue = DomainValidation.maxMonetaryValue;
 
   // --------------------------------------------------
   // Persistent ID counter keys
