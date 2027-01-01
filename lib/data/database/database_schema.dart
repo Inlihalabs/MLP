@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../models/system_group.dart';
 import '../../core/validation/domain_validation.dart';
+import 'system_data_access.dart';
 
 class DatabaseSchema {
   DatabaseSchema._();
@@ -219,6 +220,27 @@ class DatabaseSchema {
     await _createIndexes(db);
     await _initializeGroups(db);
     await _initializeMetadata(db);
+
+    await validateSystemData(db);
+  }
+
+  // --------------------------------------------------
+  // System data validation
+  // --------------------------------------------------
+
+  static Future<void> validateSystemData(DatabaseExecutor executor) async {
+    // Validate the complete system group configuration.
+    await SystemDataAccess.readAllGroupConfigurations(executor);
+
+    // Validate both persistent identity counters.
+    for (final counterKey in [nextObjectIdKey, nextPlanIdKey]) {
+      final rawValue = await SystemDataAccess.readRequiredMetadataValue(
+        executor,
+        counterKey,
+      );
+
+      SystemDataAccess.parseIdentityCounter(counterKey, rawValue);
+    }
   }
 
   // --------------------------------------------------

@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../database/app_database.dart';
 import '../database/database_schema.dart';
+import '../database/system_data_access.dart';
 
 class MetadataRepository {
   MetadataRepository(this._appDatabase);
@@ -12,14 +13,12 @@ class MetadataRepository {
   // Identity limits and protected metadata keys
   // --------------------------------------------------
 
-  static const int maxEntityId = 9223372036854775807;
+  static const int maxEntityId = SystemDataAccess.maxEntityId;
 
   static const Set<String> _protectedKeys = {
     DatabaseSchema.nextObjectIdKey,
     DatabaseSchema.nextPlanIdKey,
   };
-
-  static final RegExp _positiveDecimalPattern = RegExp(r'^[1-9][0-9]*$');
 
   // --------------------------------------------------
   // Metadata retrieval
@@ -28,13 +27,16 @@ class MetadataRepository {
   Future<String?> getValue(String key) async {
     _validateKey(key);
 
-    return _readValue(_appDatabase.database, key);
+    return SystemDataAccess.readMetadataValue(_appDatabase.database, key);
   }
 
   Future<String> requireValue(String key) async {
     _validateKey(key);
 
-    return _readRequiredValue(_appDatabase.database, key);
+    return SystemDataAccess.readRequiredMetadataValue(
+      _appDatabase.database,
+      key,
+    );
   }
 
   // --------------------------------------------------
@@ -78,9 +80,15 @@ class MetadataRepository {
   }
 
   Future<int> _allocateId(Transaction txn, String counterKey) async {
-    final rawValue = await _readRequiredValue(txn, counterKey);
+    final rawValue = await SystemDataAccess.readRequiredMetadataValue(
+      txn,
+      counterKey,
+    );
 
-    final currentId = _parseIdentityCounter(counterKey, rawValue);
+    final currentId = SystemDataAccess.parseIdentityCounter(
+      counterKey,
+      rawValue,
+    );
 
     if (currentId >= maxEntityId) {
       throw StateError('Identity counter exhausted: $counterKey.');
@@ -103,45 +111,6 @@ class MetadataRepository {
   }
 
   // --------------------------------------------------
-  // Transaction-aware metadata helpers
-  // --------------------------------------------------
-
-  Future<String?> _readValue(DatabaseExecutor executor, String key) async {
-    final rows = await executor.query(
-      DatabaseSchema.metadataTable,
-      columns: ['value'],
-      where: 'key = ?',
-      whereArgs: [key],
-      limit: 1,
-    );
-
-    if (rows.isEmpty) {
-      return null;
-    }
-
-    final value = rows.single['value'];
-
-    if (value is! String) {
-      throw StateError('Invalid metadata value type for key: $key.');
-    }
-
-    return value;
-  }
-
-  Future<String> _readRequiredValue(
-    DatabaseExecutor executor,
-    String key,
-  ) async {
-    final value = await _readValue(executor, key);
-
-    if (value == null) {
-      throw StateError('Required metadata key is missing: $key.');
-    }
-
-    return value;
-  }
-
-  // --------------------------------------------------
   // Metadata integrity validation
   // --------------------------------------------------
 
@@ -149,19 +118,5 @@ class MetadataRepository {
     if (key.trim().isEmpty) {
       throw ArgumentError.value(key, 'key', 'Metadata key must not be blank.');
     }
-  }
-
-  static int _parseIdentityCounter(String key, String value) {
-    if (!_positiveDecimalPattern.hasMatch(value)) {
-      throw StateError('Invalid identity counter format: $key.');
-    }
-
-    final parsed = int.tryParse(value, radix: 10);
-
-    if (parsed == null || parsed <= 0 || parsed.toString() != value) {
-      throw StateError('Invalid identity counter value: $key.');
-    }
-
-    return parsed;
   }
 }

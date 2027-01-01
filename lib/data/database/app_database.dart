@@ -8,6 +8,7 @@ class AppDatabase {
     required this.schemaVersion,
     required this.onCreate,
     this.onUpgrade,
+    this.onValidate,
   }) : _factory = factory ?? databaseFactory;
 
   static const String databaseFileName = 'mlp.db';
@@ -18,6 +19,7 @@ class AppDatabase {
   final int schemaVersion;
   final OnDatabaseCreateFn onCreate;
   final OnDatabaseVersionChangeFn? onUpgrade;
+  final Future<void> Function(Database db)? onValidate;
 
   Database? _database;
   Future<void>? _openingFuture;
@@ -102,6 +104,22 @@ class AppDatabase {
         onDowngrade: _rejectVersionChange,
       ),
     );
+
+    try {
+      final validate = onValidate;
+
+      if (validate != null) {
+        await validate(openedDatabase);
+      }
+    } catch (_) {
+      try {
+        await openedDatabase.close();
+      } catch (_) {
+        // Preserve the original validation exception.
+      }
+
+      rethrow;
+    }
 
     _database = openedDatabase;
   }

@@ -7,6 +7,7 @@ import '../database/database_schema.dart';
 import '../mappers/sqflite_model_mapper.dart';
 import '../../core/validation/domain_validation.dart';
 import '../database/plan_lifecycle_sql.dart';
+import '../database/system_data_access.dart';
 
 class GroupConfigurationRepository {
   GroupConfigurationRepository(this._appDatabase);
@@ -18,7 +19,7 @@ class GroupConfigurationRepository {
   // --------------------------------------------------
 
   Future<List<GroupConfiguration>> getAllConfigurations() {
-    return _readAllConfigurations(_appDatabase.database);
+    return SystemDataAccess.readAllGroupConfigurations(_appDatabase.database);
   }
 
   Future<GroupConfiguration> getConfiguration(SystemGroup group) {
@@ -57,7 +58,9 @@ class GroupConfigurationRepository {
     final db = _appDatabase.database;
 
     await db.transaction((txn) async {
-      final configurations = await _readAllConfigurations(txn);
+      final configurations = await SystemDataAccess.readAllGroupConfigurations(
+        txn,
+      );
 
       final configuration = configurations.firstWhere(
         (configuration) => configuration.group == group,
@@ -88,7 +91,9 @@ class GroupConfigurationRepository {
     DomainValidation.validateCalendarDate(referenceDate);
 
     await _appDatabase.database.transaction((txn) async {
-      final configurations = await _readAllConfigurations(txn);
+      final configurations = await SystemDataAccess.readAllGroupConfigurations(
+        txn,
+      );
 
       final target = configurations.singleWhere(
         (configuration) => configuration.group == group,
@@ -162,44 +167,5 @@ class GroupConfigurationRepository {
     }
 
     return SqfliteModelMapper.configurationFromRow(rows.single);
-  }
-
-  Future<List<GroupConfiguration>> _readAllConfigurations(
-    DatabaseExecutor executor,
-  ) async {
-    final rows = await executor.query(DatabaseSchema.configurationTable);
-
-    final configurations = <SystemGroup, GroupConfiguration>{};
-
-    for (final row in rows) {
-      final configuration = SqfliteModelMapper.configurationFromRow(row);
-
-      if (configurations.containsKey(configuration.group)) {
-        throw StateError(
-          'Duplicate group configuration: '
-          '${configuration.group.id}.',
-        );
-      }
-
-      configurations[configuration.group] = configuration;
-    }
-
-    final orderedConfigurations = <GroupConfiguration>[];
-
-    for (final group in SystemGroup.values) {
-      final configuration = configurations[group];
-
-      if (configuration == null) {
-        throw StateError('Group configuration is missing: ${group.id}.');
-      }
-
-      orderedConfigurations.add(configuration);
-    }
-
-    if (!orderedConfigurations.any((configuration) => configuration.enabled)) {
-      throw StateError('At least one system group must be enabled.');
-    }
-
-    return List<GroupConfiguration>.unmodifiable(orderedConfigurations);
   }
 }

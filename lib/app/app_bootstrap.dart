@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
 import '../data/database/app_database.dart';
+import '../data/database/database_migrations.dart';
 import '../data/database/database_schema.dart';
 import '../localization/app_localizations.dart';
 import '../screens/startup_error_screen.dart';
@@ -116,6 +117,8 @@ Future<void> bootstrapApplication() async {
   final appDatabase = AppDatabase(
     schemaVersion: DatabaseSchema.version,
     onCreate: DatabaseSchema.create,
+    onUpgrade: DatabaseMigrations.upgrade,
+    onValidate: DatabaseSchema.validateSystemData,
   );
 
   runApp(AppBootstrap(localizations: localizations, appDatabase: appDatabase));
