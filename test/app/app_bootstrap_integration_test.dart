@@ -948,7 +948,7 @@ void main() {
         LandscapeNavigationPosition.right,
       );
 
-      expect(settings.defaultCurrency, isNull);
+      expect(settings.defaultCurrency, 'USD');
 
       expect(groups.configurations.length, 10);
 
@@ -1125,7 +1125,7 @@ void main() {
       LandscapeNavigationPosition.right,
     );
 
-    expect(settings.defaultCurrency, isNull);
+    expect(settings.defaultCurrency, 'VND');
 
     expect(groups.enabledCount, 9);
 
@@ -1146,7 +1146,7 @@ void main() {
         SettingsMetadataKeys.language: 'en',
         SettingsMetadataKeys.themeMode: 'system',
         SettingsMetadataKeys.landscapeNavigationPosition: 'right',
-        SettingsMetadataKeys.defaultCurrency: '',
+        SettingsMetadataKeys.defaultCurrency: 'VND',
         DatabaseSchema.nextObjectIdKey: '500',
         DatabaseSchema.nextPlanIdKey: '300',
         'customMetadata': 'preserve me',
@@ -1391,7 +1391,7 @@ void main() {
           SettingsMetadataKeys.language: 'en',
           SettingsMetadataKeys.themeMode: 'system',
           SettingsMetadataKeys.landscapeNavigationPosition: 'right',
-          SettingsMetadataKeys.defaultCurrency: '',
+          SettingsMetadataKeys.defaultCurrency: 'USD',
         });
 
         // The injected failure must not corrupt
@@ -1510,7 +1510,7 @@ void main() {
       LandscapeNavigationPosition.right,
     );
 
-    expect(settings.defaultCurrency, isNull);
+    expect(settings.defaultCurrency, 'USD');
 
     expect(groups.enabledCount, 10);
 
@@ -1521,7 +1521,7 @@ void main() {
 
       expect(completedMetadata, {
         ...partialMetadata,
-        SettingsMetadataKeys.defaultCurrency: '',
+        SettingsMetadataKeys.defaultCurrency: 'USD',
       });
 
       await DatabaseSchema.validateSystemData(database.database);
@@ -3046,4 +3046,163 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  // --------------------------------------------------
+  // PSI-09 - Default currency persistence across cold restart
+  // --------------------------------------------------
+
+  testWidgets('PSI-09: default currency selected in UI survives cold restart', (
+    tester,
+  ) async {
+    final databaseA = await startProductionShell(tester);
+    final contextA = applicationContext(tester);
+    final dependenciesA = captureDependencyInstances(contextA);
+    final connectionA = databaseA.database;
+    final shellStateA = tester.state(productionShell());
+    final settingsA = contextA.read<AppSettings>();
+
+    expect(settingsA.defaultCurrency, 'USD');
+    late Map<String, String> originalMetadata;
+    late List<Map<String, Object?>> originalGroups;
+    await tester.runAsync(() async {
+      originalMetadata = await readMetadata(connectionA);
+      expect(originalMetadata[SettingsMetadataKeys.defaultCurrency], 'USD');
+      originalGroups = await connectionA.query(
+        DatabaseSchema.configurationTable,
+        orderBy: 'group_id',
+      );
+      await DatabaseSchema.validateSystemData(connectionA);
+    });
+
+    final tile = productionSettingsPreference('settings-default-currency');
+    final dialog = find.byKey(
+      const ValueKey('settings-default-currency-dialog'),
+    );
+    final input = find.byKey(const ValueKey('settings-default-currency-input'));
+    final save = find.byKey(const ValueKey('settings-default-currency-save'));
+    final cancel = find.byKey(
+      const ValueKey('settings-default-currency-cancel'),
+    );
+
+    Future<void> expectCurrencyTile(String value) async {
+      await ensureProductionPreferenceVisible(tester, tile, scrollDelta: 100);
+      expect(
+        find.descendant(of: tile, matching: find.text(value)),
+        findsOneWidget,
+      );
+      final control = tester.widget<ListTile>(tile);
+      expect(control.enabled, isTrue);
+      expect(control.onTap, isNotNull);
+    }
+
+    await openProductionSettings(tester);
+    await expectCurrencyTile('USD');
+    await tester.tap(tile.hitTestable());
+    await tester.pumpAndSettle();
+    expect(dialog, findsOneWidget);
+    expect(tester.widget<TextField>(input).controller!.text, 'USD');
+    expect(tester.widget<TextButton>(save).onPressed, isNull);
+
+    await tester.enterText(input, 'eur');
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(input).controller!.text, 'EUR');
+    expect(tester.widget<TextButton>(save).onPressed, isNotNull);
+    await tester.ensureVisible(save);
+    await tester.tap(save.hitTestable());
+    await tester.pumpAndSettle();
+
+    await waitForProductionPreferenceCommit(tester, () {
+      final control = tester.widget<ListTile>(tile);
+      return settingsA.defaultCurrency == 'EUR' &&
+          control.enabled &&
+          control.onTap != null &&
+          dialog.evaluate().isEmpty;
+    }, description: 'production default currency commit: EUR');
+    await expectCurrencyTile('EUR');
+    expectSameDependencyInstances(
+      tester.element(productionSettingsScreen()),
+      dependenciesA,
+    );
+    expect(tester.state(productionShell()), same(shellStateA));
+    expect(databaseA.database, same(connectionA));
+    expect(databaseA.openCalls, 1);
+    expect(databaseA.openInvocations, 1);
+    expectProductionPreferenceRuntime(
+      tester,
+      locale: const Locale('en'),
+      themeMode: ThemeMode.system,
+      position: LandscapeNavigationPosition.right,
+    );
+
+    final committedMetadata = {
+      ...originalMetadata,
+      SettingsMetadataKeys.defaultCurrency: 'EUR',
+    };
+    await tester.runAsync(() async {
+      expect(await readMetadata(connectionA), committedMetadata);
+      expect(
+        await connectionA.query(
+          DatabaseSchema.configurationTable,
+          orderBy: 'group_id',
+        ),
+        originalGroups,
+      );
+      await DatabaseSchema.validateSystemData(connectionA);
+    });
+    await closeProductionSettings(tester);
+
+    final databaseB = await restartProductionShell(
+      tester,
+      databaseA,
+      preferredLocale: const Locale('vi'),
+    );
+    final contextB = applicationContext(tester);
+    final connectionB = databaseB.database;
+    final dependenciesB = captureDependencyInstances(contextB);
+    expectNewDependencyInstances(contextB, dependenciesA);
+    expect(contextB.read<AppSettings>().defaultCurrency, 'EUR');
+    expectProductionPreferenceRuntime(
+      tester,
+      locale: const Locale('en'),
+      themeMode: ThemeMode.system,
+      position: LandscapeNavigationPosition.right,
+    );
+
+    await openProductionSettings(tester);
+    await expectCurrencyTile('EUR');
+    await tester.tap(tile.hitTestable());
+    await tester.pumpAndSettle();
+    expect(dialog, findsOneWidget);
+    expect(tester.widget<TextField>(input).controller!.text, 'EUR');
+    expect(tester.widget<TextButton>(save).onPressed, isNull);
+    await tester.tap(cancel.hitTestable());
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    await expectCurrencyTile('EUR');
+    expectSameDependencyInstances(
+      tester.element(productionSettingsScreen()),
+      dependenciesB,
+    );
+    await closeProductionSettings(tester);
+    await tester.runAsync(() async {
+      expect(await readMetadata(connectionB), committedMetadata);
+      expect(
+        await connectionB.query(
+          DatabaseSchema.configurationTable,
+          orderBy: 'group_id',
+        ),
+        originalGroups,
+      );
+      await DatabaseSchema.validateSystemData(connectionB);
+    });
+    expect(databaseB.openCalls, 1);
+    expect(databaseB.openInvocations, 1);
+    await disposeBootstrap(tester, databaseB);
+    expect(databaseA.isOpen, isFalse);
+    expect(databaseB.isOpen, isFalse);
+    expect(connectionA.isOpen, isFalse);
+    expect(connectionB.isOpen, isFalse);
+    expect(productionShell(), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

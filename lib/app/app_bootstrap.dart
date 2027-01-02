@@ -154,7 +154,7 @@ class _AppBootstrapState extends State<AppBootstrap> {
 
       // 4. Restore application preferences.
       final initializedSettings = await SettingsInitializer(metadataRepository)
-          .initialize();
+          .initialize(preferredLocale: widget.preferredLocale);
 
       _ensureActive();
 

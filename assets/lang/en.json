@@ -37,6 +37,7 @@
     "select_language": "Select language",
     "navigation_left": "Left",
     "navigation_right": "Right",
+    "default_currency": "Default currency",
     "update_error": "Unable to update settings. Please try again."
   },
   "exit_confirmation": {

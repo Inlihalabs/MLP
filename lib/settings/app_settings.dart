@@ -27,7 +27,7 @@ class AppSettings extends ChangeNotifier {
 
   LandscapeNavigationPosition _landscapeNavigationPosition;
 
-  String? _defaultCurrency;
+  String _defaultCurrency;
 
   bool _disposed = false;
 
@@ -46,7 +46,7 @@ class AppSettings extends ChangeNotifier {
   LandscapeNavigationPosition get landscapeNavigationPosition =>
       _landscapeNavigationPosition;
 
-  String? get defaultCurrency => _defaultCurrency;
+  String get defaultCurrency => _defaultCurrency;
 
   // --------------------------------------------------
   // Public mutation APIs
@@ -96,7 +96,7 @@ class AppSettings extends ChangeNotifier {
     }
   }
 
-  Future<void> setDefaultCurrency(String? value) async {
+  Future<void> setDefaultCurrency(String value) async {
     final previous = _currencyMutationQueue;
 
     final operation = previous == null
@@ -175,27 +175,29 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _persistDefaultCurrency(String? value) async {
+  Future<void> _persistDefaultCurrency(String value) async {
     _ensureNotDisposed();
 
-    if (!DomainValidation.isValidCurrency(value)) {
+    final normalizedValue = value.toUpperCase();
+
+    if (!DomainValidation.isValidCurrency(normalizedValue)) {
       throw ArgumentError.value(value, 'value', 'Invalid default currency.');
     }
 
-    if (_defaultCurrency == value) {
+    if (_defaultCurrency == normalizedValue) {
       return;
     }
 
     await _metadataRepository.setValue(
       SettingsMetadataKeys.defaultCurrency,
-      value ?? '',
+      normalizedValue,
     );
 
     if (_disposed) {
       return;
     }
 
-    _defaultCurrency = value;
+    _defaultCurrency = normalizedValue;
 
     notifyListeners();
   }

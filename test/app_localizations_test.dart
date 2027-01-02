@@ -196,4 +196,12 @@ void main() {
 
     expect(localizations.t('fixture.unknown'), 'fixture.unknown');
   });
+  test('Default currency localization in both languages', () async {
+    final localizations = AppLocalizations();
+    addTearDown(localizations.dispose);
+    await localizations.initialize(preferredLocale: const Locale('en'));
+    expect(localizations.t('settings.default_currency'), 'Default currency');
+    await localizations.setLocale(const Locale('vi'));
+    expect(localizations.t('settings.default_currency'), 'Tiền tệ mặc định');
+  });
 }

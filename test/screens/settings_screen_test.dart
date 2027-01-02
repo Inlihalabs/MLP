@@ -1088,6 +1088,83 @@ Future<void> _expectCombinedPreferenceState(
 // Language settings tests
 // --------------------------------------------------
 
+const _currencyKey = SettingsMetadataKeys.defaultCurrency;
+Finder _currencyTile() =>
+    find.byKey(const ValueKey('settings-default-currency'));
+Finder _currencyDialog() =>
+    find.byKey(const ValueKey('settings-default-currency-dialog'));
+Finder _currencyInput() =>
+    find.byKey(const ValueKey('settings-default-currency-input'));
+Finder _currencySave() =>
+    find.byKey(const ValueKey('settings-default-currency-save'));
+Finder _currencyCancel() =>
+    find.byKey(const ValueKey('settings-default-currency-cancel'));
+
+Future<void> _showCurrency(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    _currencyTile(),
+    100,
+    scrollable: find.descendant(
+      of: _settingsScreen(),
+      matching: find.byType(Scrollable),
+    ),
+  );
+  await tester.ensureVisible(_currencyTile());
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openCurrency(WidgetTester tester) async {
+  await _showCurrency(tester);
+  await tester.tap(_currencyTile().hitTestable());
+  await tester.pumpAndSettle();
+  expect(_currencyDialog(), findsOneWidget);
+  expect(tester.takeException(), isNull);
+}
+
+String _currencyDraft(WidgetTester tester) =>
+    tester.widget<TextField>(_currencyInput()).controller!.text;
+
+bool _currencyCanSave(WidgetTester tester) =>
+    tester.widget<TextButton>(_currencySave()).onPressed != null;
+
+Future<void> _enterCurrency(WidgetTester tester, String text) async {
+  await tester.enterText(_currencyInput(), text);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _saveCurrency(WidgetTester tester) async {
+  expect(_currencyCanSave(tester), isTrue);
+  await tester.ensureVisible(_currencySave());
+  await tester.tap(_currencySave().hitTestable());
+  await tester.pumpAndSettle();
+}
+
+Future<void> _expectCurrency(
+  WidgetTester tester,
+  SettingsTestHarness harness,
+  String value,
+  int writes,
+) async {
+  await _waitForSettingsCondition(
+    tester,
+    description: 'Currency $value',
+    condition: () =>
+        harness.settings.defaultCurrency == value &&
+        _currencyTile().evaluate().length == 1 &&
+        tester.widget<ListTile>(_currencyTile()).enabled,
+  );
+  expect(
+    find.descendant(of: _currencyTile(), matching: find.text(value)),
+    findsOneWidget,
+  );
+  expect(
+    await tester.runAsync(() => harness.repository.getValue(_currencyKey)),
+    value,
+  );
+  expect(harness.repository.successfulWriteCount(_currencyKey), writes);
+  expect(_currencyDialog(), findsNothing);
+}
+
 void main() {
   group('SettingsScreen language presentation', () {
     testWidgets('LST-01 - English Settings presentation', (tester) async {
@@ -4638,6 +4715,233 @@ void main() {
       expect(tester.state(shellFinder), same(shellState));
 
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('SettingsScreen default currency', () {
+    for (final locale in const [Locale('en'), Locale('vi')]) {
+      testWidgets(
+        'DCT-01-${locale.languageCode} - localized presentation and prefill',
+        (tester) async {
+          final harness = await createSettingsTestHarness(
+            tester,
+            locale: locale,
+          );
+          final vi = locale.languageCode == 'vi';
+          final value = vi ? 'VND' : 'USD';
+          final title = vi ? 'Tiền tệ mặc định' : 'Default currency';
+          await _openSettings(tester);
+          await _showCurrency(tester);
+          expect(
+            find.descendant(of: _currencyTile(), matching: find.text(title)),
+            findsOneWidget,
+          );
+          expect(
+            tester.getSize(_currencyTile()).height,
+            greaterThanOrEqualTo(48),
+          );
+          await _openCurrency(tester);
+          expect(
+            find.descendant(of: _currencyDialog(), matching: find.text(title)),
+            findsOneWidget,
+          );
+          expect(_currencyDraft(tester), value);
+          expect(_currencyCanSave(tester), isFalse);
+          expect(
+            find.descendant(
+              of: _currencySave(),
+              matching: find.text(vi ? 'Lưu' : 'Save'),
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(_currencyCancel());
+          await tester.pumpAndSettle();
+          await _expectCurrency(tester, harness, value, 0);
+          expect(harness.repository.writeAttempts, isEmpty);
+        },
+      );
+    }
+    testWidgets('DCT-02 - uppercase and validation', (tester) async {
+      final harness = await createSettingsTestHarness(tester);
+      await _openSettings(tester);
+      await _openCurrency(tester);
+      for (final value in ['', '   ', 'usd']) {
+        await _enterCurrency(tester, value);
+        expect(_currencyCanSave(tester), isFalse);
+      }
+      for (final pair in [
+        ('vnđ', 'VNĐ'),
+        ('uds', 'UDS'),
+        ('US Dollar', 'US DOLLAR'),
+        ('€', '€'),
+      ]) {
+        await _enterCurrency(tester, pair.$1);
+        expect(_currencyDraft(tester), pair.$2);
+        expect(_currencyCanSave(tester), isTrue);
+      }
+      await tester.tap(_currencyCancel());
+      await tester.pumpAndSettle();
+      await _expectCurrency(tester, harness, 'USD', 0);
+      expect(harness.repository.writeAttempts, isEmpty);
+    });
+    testWidgets('DCT-03 - grapheme limit', (tester) async {
+      final harness = await createSettingsTestHarness(tester);
+
+      await _openSettings(tester);
+      await _openCurrency(tester);
+
+      // ASCII length enforcement.
+      await _enterCurrency(tester, 'abcdefghijklmnop');
+      expect(_currencyDraft(tester), 'ABCDEFGHIJKL');
+
+      // Reset before testing a different grapheme sequence.
+      await _enterCurrency(tester, '');
+      expect(_currencyDraft(tester), '');
+      expect(_currencyCanSave(tester), isFalse);
+
+      // Unicode grapheme length enforcement.
+      final cluster = '👩‍💻';
+      final twelve = List.filled(12, cluster).join();
+
+      await _enterCurrency(tester, '$twelve$cluster');
+      expect(_currencyDraft(tester), twelve);
+
+      await _saveCurrency(tester);
+      await _expectCurrency(tester, harness, twelve, 1);
+
+      expect(harness.repository.writeAttempts, [(_currencyKey, twelve)]);
+    });
+    testWidgets('DCT-04 - cancel, back and barrier discard draft', (
+      tester,
+    ) async {
+      final harness = await createSettingsTestHarness(tester);
+      await _openSettings(tester);
+      for (var i = 0; i < 3; i++) {
+        await _openCurrency(tester);
+        await _enterCurrency(tester, 'eur');
+        if (i == 0) {
+          await tester.tap(_currencyCancel());
+        } else if (i == 1) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tapAt(const Offset(5, 5));
+        }
+        await tester.pumpAndSettle();
+        await _expectCurrency(tester, harness, 'USD', 0);
+      }
+      expect(harness.repository.writeAttempts, isEmpty);
+    });
+    testWidgets('DCT-05 - commit first and duplicate interaction guard', (
+      tester,
+    ) async {
+      final harness = await createSettingsTestHarness(tester);
+      await _openSettings(tester);
+      await _showCurrency(tester);
+      final callback = tester.widget<ListTile>(_currencyTile()).onTap!;
+      final gate = harness.repository.blockNextWrite(_currencyKey);
+      try {
+        callback();
+        callback();
+        await tester.pumpAndSettle();
+        expect(_currencyDialog(), findsOneWidget);
+        await _enterCurrency(tester, 'eur');
+        await _saveCurrency(tester);
+        expect(gate.hasStarted, isTrue);
+        expect(harness.settings.defaultCurrency, 'USD');
+        expect(
+          await tester.runAsync(
+            () => harness.repository.getValue(_currencyKey),
+          ),
+          'USD',
+        );
+        expect(tester.widget<ListTile>(_currencyTile()).enabled, isFalse);
+        callback();
+        await tester.pumpAndSettle();
+        expect(_currencyDialog(), findsNothing);
+        expect(harness.repository.writeAttempts, [(_currencyKey, 'EUR')]);
+        expect(harness.repository.successfulWrites, isEmpty);
+      } finally {
+        gate.release();
+      }
+      await _expectCurrency(tester, harness, 'EUR', 1);
+    });
+    for (final locale in const [Locale('en'), Locale('vi')]) {
+      testWidgets('DCT-06-${locale.languageCode} - failure and retry', (
+        tester,
+      ) async {
+        final harness = await createSettingsTestHarness(tester, locale: locale);
+        final vi = locale.languageCode == 'vi';
+        final original = vi ? 'VND' : 'USD';
+        await _openSettings(tester);
+        harness.repository.failNextWrite(_currencyKey);
+        await _openCurrency(tester);
+        await _enterCurrency(tester, 'eur');
+        await _saveCurrency(tester);
+        await _waitForSettingsCondition(
+          tester,
+          description: 'Currency failure',
+          condition: () =>
+              tester.widget<ListTile>(_currencyTile()).enabled &&
+              find.byType(SnackBar).evaluate().isNotEmpty,
+        );
+        await _expectCurrency(tester, harness, original, 0);
+        expect(
+          find.descendant(
+            of: find.byType(SnackBar),
+            matching: find.text(
+              vi
+                  ? 'Không thể cập nhật cài đặt. Vui lòng thử lại.'
+                  : 'Unable to update settings. Please try again.',
+            ),
+          ),
+          findsOneWidget,
+        );
+        ScaffoldMessenger.of(tester.element(_settingsScreen()))
+            .removeCurrentSnackBar();
+        await tester.pumpAndSettle();
+        await _openCurrency(tester);
+        await _enterCurrency(tester, 'eur');
+        await _saveCurrency(tester);
+        await _expectCurrency(tester, harness, 'EUR', 1);
+        expect(harness.repository.writeAttempts, [
+          (_currencyKey, 'EUR'),
+          (_currencyKey, 'EUR'),
+        ]);
+      });
+    }
+    testWidgets('DCT-07 - landscape and long currency', (tester) async {
+      final harness = await createSettingsTestHarness(tester);
+      await _openSettings(tester);
+      final element = tester.element(_settingsScreen());
+      await _openCurrency(tester);
+      await _enterCurrency(tester, 'abcdefghijkl');
+      await _saveCurrency(tester);
+      await _expectCurrency(tester, harness, 'ABCDEFGHIJKL', 1);
+      for (final size in const [
+        Size(850, 393),
+        Size(640, 240),
+        Size(393, 850),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        await _openCurrency(tester);
+        expect(_currencyDraft(tester), 'ABCDEFGHIJKL');
+        expect(_currencyCanSave(tester), isFalse);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(tester.element(_settingsScreen()), same(element));
+        await _expectCurrency(tester, harness, 'ABCDEFGHIJKL', 1);
+      }
+    });
+    testWidgets('DCT-08 - language change preserves currency', (tester) async {
+      final harness = await createSettingsTestHarness(tester);
+      await _openSettings(tester);
+      await _openLanguageSheet(tester);
+      await _selectLanguageOption(tester, _vietnameseFlag);
+      await _waitForLanguageMutation(tester, harness, 'vi');
+      await _showCurrency(tester);
+      await _expectCurrency(tester, harness, 'USD', 0);
+      expect(harness.repository.writeAttempts, [(_languageKey, 'vi')]);
     });
   });
 }

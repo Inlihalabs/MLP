@@ -94,7 +94,8 @@ void main() {
 
     repository = ControlledMetadataRepository(appDatabase);
 
-    final initialSettings = await SettingsInitializer(repository).initialize();
+    final initialSettings = await SettingsInitializer(repository)
+        .initialize(preferredLocale: const Locale('en'));
 
     repository.writeAttempts.clear();
 
@@ -143,7 +144,7 @@ void main() {
       LandscapeNavigationPosition.right,
     );
 
-    expect(settings.defaultCurrency, isNull);
+    expect(settings.defaultCurrency, 'USD');
 
     expect(notifications, 0);
 
@@ -155,7 +156,8 @@ void main() {
     await repository.setValue(navigationKey, 'left');
     await repository.setValue(currencyKey, 'EUR');
 
-    final initialSettings = await SettingsInitializer(repository).initialize();
+    final initialSettings = await SettingsInitializer(repository)
+        .initialize(preferredLocale: const Locale('en'));
 
     repository.writeAttempts.clear();
 
@@ -212,42 +214,34 @@ void main() {
   });
 
   test('AST-05 - Persist default currency', () async {
-    await settings.setDefaultCurrency('USD');
+    await settings.setDefaultCurrency('vNd');
 
-    expect(settings.defaultCurrency, 'USD');
-
-    expect(await repository.getValue(currencyKey), 'USD');
-
-    expect(repository.writeAttempts, [(currencyKey, 'USD')]);
-
+    expect(settings.defaultCurrency, 'VND');
+    expect(await repository.getValue(currencyKey), 'VND');
+    expect(repository.writeAttempts, [(currencyKey, 'VND')]);
     expect(notifications, 1);
   });
 
-  test('AST-06 - Clear default currency', () async {
+  test('AST-06 - Replace default currency without clearing', () async {
     await settings.setDefaultCurrency('VND');
+    await settings.setDefaultCurrency('EUR');
 
-    await settings.setDefaultCurrency(null);
-
-    expect(settings.defaultCurrency, isNull);
-
-    expect(await repository.getValue(currencyKey), '');
-
-    expect(repository.writeAttempts, [(currencyKey, 'VND'), (currencyKey, '')]);
-
+    expect(settings.defaultCurrency, 'EUR');
+    expect(await repository.getValue(currencyKey), 'EUR');
+    expect(repository.writeAttempts, [
+      (currencyKey, 'VND'),
+      (currencyKey, 'EUR'),
+    ]);
     expect(notifications, 2);
   });
 
-  test('AST-07 - Preserve exact custom currency', () async {
-    const currency = '  Token  ';
-
-    await settings.setDefaultCurrency(currency);
+  test('AST-07 - Normalize custom currency and preserve spaces', () async {
+    await settings.setDefaultCurrency('  Token  ');
+    const currency = '  TOKEN  ';
 
     expect(settings.defaultCurrency, currency);
-
     expect(await repository.getValue(currencyKey), currency);
-
     expect(repository.writeAttempts, [(currencyKey, currency)]);
-
     expect(notifications, 1);
   });
 
@@ -261,9 +255,9 @@ void main() {
       throwsA(isA<ArgumentError>()),
     );
 
-    expect(settings.defaultCurrency, isNull);
+    expect(settings.defaultCurrency, 'USD');
 
-    expect(await repository.getValue(currencyKey), '');
+    expect(await repository.getValue(currencyKey), 'USD');
 
     expect(repository.writeAttempts, isEmpty);
 
@@ -276,9 +270,9 @@ void main() {
       throwsA(isA<ArgumentError>()),
     );
 
-    expect(settings.defaultCurrency, isNull);
+    expect(settings.defaultCurrency, 'USD');
 
-    expect(await repository.getValue(currencyKey), '');
+    expect(await repository.getValue(currencyKey), 'USD');
 
     expect(repository.writeAttempts, isEmpty);
 
@@ -291,9 +285,9 @@ void main() {
       throwsA(isA<ArgumentError>()),
     );
 
-    expect(settings.defaultCurrency, isNull);
+    expect(settings.defaultCurrency, 'USD');
 
-    expect(await repository.getValue(currencyKey), '');
+    expect(await repository.getValue(currencyKey), 'USD');
 
     expect(repository.writeAttempts, isEmpty);
 
@@ -322,23 +316,12 @@ void main() {
     expect(notifications, 0);
   });
 
-  test('AST-13 - Currency no-op', () async {
-    await settings.setDefaultCurrency(null);
-
-    expect(repository.writeAttempts, isEmpty);
-
-    expect(notifications, 0);
-
+  test('AST-13 - Currency no-op after normalization', () async {
     await settings.setDefaultCurrency('USD');
+    await settings.setDefaultCurrency('usd');
 
-    repository.writeAttempts.clear();
-
-    notifications = 0;
-
-    await settings.setDefaultCurrency('USD');
-
+    expect(settings.defaultCurrency, 'USD');
     expect(repository.writeAttempts, isEmpty);
-
     expect(notifications, 0);
   });
 
@@ -521,28 +504,27 @@ void main() {
   test('AST-21 - Concurrent currency mutations', () async {
     repository.blockedWriteKey = currencyKey;
 
-    final first = settings.setDefaultCurrency('USD');
-
+    final first = settings.setDefaultCurrency('eur');
     await repository.writeStarted.future;
 
-    final second = settings.setDefaultCurrency('VND');
+    final second = settings.setDefaultCurrency('vnd');
+    final third = settings.setDefaultCurrency('usd');
 
-    final third = settings.setDefaultCurrency(null);
+    expect(settings.defaultCurrency, 'USD');
+    expect(await repository.getValue(currencyKey), 'USD');
+    expect(repository.writeAttempts, [(currencyKey, 'EUR')]);
+    expect(notifications, 0);
 
     repository.releaseWrite();
-
     await Future.wait([first, second, third]);
 
-    expect(settings.defaultCurrency, isNull);
-
-    expect(await repository.getValue(currencyKey), '');
-
+    expect(settings.defaultCurrency, 'USD');
+    expect(await repository.getValue(currencyKey), 'USD');
     expect(repository.writeAttempts, [
-      (currencyKey, 'USD'),
+      (currencyKey, 'EUR'),
       (currencyKey, 'VND'),
-      (currencyKey, ''),
+      (currencyKey, 'USD'),
     ]);
-
     expect(notifications, 3);
   });
 
@@ -704,7 +686,7 @@ void main() {
     final reopenedRepository = MetadataRepository(appDatabase);
 
     final restoredSettings = await SettingsInitializer(reopenedRepository)
-        .initialize();
+        .initialize(preferredLocale: const Locale('en'));
 
     expect(restoredSettings.themeMode, ThemeMode.dark);
 
@@ -727,7 +709,7 @@ void main() {
       LandscapeNavigationPosition.left,
     );
 
-    await settings.setDefaultCurrency('USD');
+    await settings.setDefaultCurrency('EUR');
 
     expect(await repository.getValue(languageKey), 'vi');
 

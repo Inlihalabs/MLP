@@ -201,7 +201,7 @@ void main() {
 
       expect(values[SettingsMetadataKeys.landscapeNavigationPosition], 'right');
 
-      expect(values[SettingsMetadataKeys.defaultCurrency], '');
+      expect(values[SettingsMetadataKeys.defaultCurrency], 'USD');
 
       await DatabaseSchema.validateSystemData(database.database);
     });
@@ -271,7 +271,7 @@ void main() {
 
       expect(values[SettingsMetadataKeys.landscapeNavigationPosition], 'right');
 
-      expect(values[SettingsMetadataKeys.defaultCurrency], '');
+      expect(values[SettingsMetadataKeys.defaultCurrency], 'USD');
     });
     await disposeBootstrap(tester, database);
   });

@@ -208,7 +208,8 @@ Future<SettingsTestHarness> createSettingsTestHarness(
     await localizations.setLocale(const Locale('en'));
     await localizations.setLocale(locale);
 
-    final initialSettings = await SettingsInitializer(repository).initialize();
+    final initialSettings = await SettingsInitializer(repository)
+        .initialize(preferredLocale: locale);
 
     final settings = AppSettings(
       metadataRepository: repository,

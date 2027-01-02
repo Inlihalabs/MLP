@@ -19,7 +19,7 @@ class InitializedSettings {
 
   final LandscapeNavigationPosition landscapeNavigationPosition;
 
-  final String? defaultCurrency;
+  final String defaultCurrency;
 }
 
 /// Initializes application preferences in the existing metadata table.
@@ -33,13 +33,15 @@ class SettingsInitializer {
 
   final MetadataRepository _metadataRepository;
 
-  Future<InitializedSettings> initialize() async {
+  Future<InitializedSettings> initialize({
+    required Locale preferredLocale,
+  }) async {
     final themeMode = await _initializeThemeMode();
 
     final landscapeNavigationPosition =
         await _initializeLandscapeNavigationPosition();
 
-    final defaultCurrency = await _initializeDefaultCurrency();
+    final defaultCurrency = await _initializeDefaultCurrency(preferredLocale);
 
     return InitializedSettings(
       themeMode: themeMode,
@@ -96,24 +98,35 @@ class SettingsInitializer {
     }
   }
 
-  Future<String?> _initializeDefaultCurrency() async {
+  Future<String> _initializeDefaultCurrency(Locale preferredLocale) async {
     final storedValue = await _metadataRepository.getValue(
       SettingsMetadataKeys.defaultCurrency,
     );
 
-    if (storedValue == '') {
-      return null;
+    if (storedValue != null) {
+      final normalizedValue = storedValue.toUpperCase();
+
+      if (DomainValidation.isValidCurrency(normalizedValue)) {
+        if (normalizedValue != storedValue) {
+          await _metadataRepository.setValue(
+            SettingsMetadataKeys.defaultCurrency,
+            normalizedValue,
+          );
+        }
+
+        return normalizedValue;
+      }
     }
 
-    if (storedValue != null && DomainValidation.isValidCurrency(storedValue)) {
-      return storedValue;
-    }
+    final defaultCurrency = preferredLocale.languageCode == 'vi'
+        ? 'VND'
+        : 'USD';
 
     await _metadataRepository.setValue(
       SettingsMetadataKeys.defaultCurrency,
-      '',
+      defaultCurrency,
     );
 
-    return null;
+    return defaultCurrency;
   }
 }

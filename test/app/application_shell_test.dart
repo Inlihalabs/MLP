@@ -69,7 +69,7 @@ Future<void> _pumpShell(WidgetTester tester) async {
     final metadataRepository = MetadataRepository(appDatabase);
 
     final initializedSettings = await SettingsInitializer(metadataRepository)
-        .initialize();
+        .initialize(preferredLocale: const Locale('en'));
 
     appSettings = AppSettings(
       metadataRepository: metadataRepository,

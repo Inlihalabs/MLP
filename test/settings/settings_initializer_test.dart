@@ -102,7 +102,7 @@ void main() {
   Future<void> seedSettings({
     String theme = 'system',
     String navigation = 'right',
-    String currency = '',
+    String currency = 'USD',
   }) async {
     await repository.setValue(themeKey, theme);
     await repository.setValue(navigationKey, navigation);
@@ -120,13 +120,13 @@ void main() {
       LandscapeNavigationPosition.right,
     );
 
-    expect(settings.defaultCurrency, isNull);
+    expect(settings.defaultCurrency, 'USD');
   }
 
   Future<void> expectPersistedDefaults() async {
     expect(await repository.getValue(themeKey), 'system');
     expect(await repository.getValue(navigationKey), 'right');
-    expect(await repository.getValue(currencyKey), '');
+    expect(await repository.getValue(currencyKey), 'USD');
   }
 
   // --------------------------------------------------
@@ -134,7 +134,9 @@ void main() {
   // --------------------------------------------------
 
   test('SIT-01 - Initialize fresh settings', () async {
-    final settings = await initializer.initialize();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expectDefaults(settings);
 
@@ -149,7 +151,9 @@ void main() {
   test('SIT-02 - Restore light, left and USD', () async {
     await seedSettings(theme: 'light', navigation: 'left', currency: 'USD');
 
-    final settings = await initializer.initialize();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expect(settings.themeMode, ThemeMode.light);
 
@@ -166,7 +170,9 @@ void main() {
   test('SIT-03 - Restore dark, right and VND', () async {
     await seedSettings(theme: 'dark', navigation: 'right', currency: 'VND');
 
-    final settings = await initializer.initialize();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expect(settings.themeMode, ThemeMode.dark);
 
@@ -183,7 +189,9 @@ void main() {
   test('SIT-04 - Preserve valid default values', () async {
     await seedSettings();
 
-    final settings = await initializer.initialize();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expectDefaults(settings);
 
@@ -199,7 +207,9 @@ void main() {
   test('SIT-05 - Recover invalid theme mode', () async {
     await seedSettings(theme: 'DARK');
 
-    final settings = await initializer.initialize();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expect(settings.themeMode, ThemeMode.system);
 
@@ -211,7 +221,9 @@ void main() {
   test('SIT-06 - Recover invalid navigation position', () async {
     await seedSettings(navigation: 'center');
 
-    final settings = await initializer.initialize();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expect(
       settings.landscapeNavigationPosition,
@@ -226,11 +238,13 @@ void main() {
   test('SIT-07 - Recover whitespace-only currency', () async {
     await seedSettings(currency: '   ');
 
-    final settings = await initializer.initialize();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
-    expect(settings.defaultCurrency, isNull);
+    expect(settings.defaultCurrency, 'USD');
 
-    expect(await repository.getValue(currencyKey), '');
+    expect(await repository.getValue(currencyKey), 'USD');
 
     expect(repository.writeAttempts, [currencyKey]);
   });
@@ -238,27 +252,26 @@ void main() {
   test('SIT-08 - Recover oversized currency', () async {
     await seedSettings(currency: 'ABCDEFGHIJKLM');
 
-    final settings = await initializer.initialize();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
-    expect(settings.defaultCurrency, isNull);
+    expect(settings.defaultCurrency, 'USD');
 
-    expect(await repository.getValue(currencyKey), '');
+    expect(await repository.getValue(currencyKey), 'USD');
 
     expect(repository.writeAttempts, [currencyKey]);
   });
 
-  test('SIT-09 - Preserve valid custom currency', () async {
-    const customCurrency = 'Custom Token';
+  test('SIT-09 - Normalize valid custom currency', () async {
+    await seedSettings(currency: 'Custom Token');
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
-    await seedSettings(currency: customCurrency);
-
-    final settings = await initializer.initialize();
-
-    expect(settings.defaultCurrency, customCurrency);
-
-    expect(await repository.getValue(currencyKey), customCurrency);
-
-    expect(repository.writeAttempts, isEmpty);
+    expect(settings.defaultCurrency, 'CUSTOM TOKEN');
+    expect(await repository.getValue(currencyKey), 'CUSTOM TOKEN');
+    expect(repository.writeAttempts, [currencyKey]);
   });
 
   test('SIT-10 - Preserve exact currency value', () async {
@@ -266,7 +279,9 @@ void main() {
 
     await seedSettings(currency: currency);
 
-    final settings = await initializer.initialize();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expect(settings.defaultCurrency, currency);
 
@@ -284,7 +299,9 @@ void main() {
 
     repository.writeAttempts.clear();
 
-    final settings = await initializer.initialize();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expect(settings.themeMode, ThemeMode.dark);
 
@@ -293,17 +310,19 @@ void main() {
       LandscapeNavigationPosition.right,
     );
 
-    expect(settings.defaultCurrency, isNull);
+    expect(settings.defaultCurrency, 'USD');
 
     expect(repository.writeAttempts, [navigationKey, currencyKey]);
 
     expect(await repository.getValue(themeKey), 'dark');
     expect(await repository.getValue(navigationKey), 'right');
-    expect(await repository.getValue(currencyKey), '');
+    expect(await repository.getValue(currencyKey), 'USD');
   });
 
   test('SIT-12 - Repeated initialization is idempotent', () async {
-    final first = await initializer.initialize();
+    final first = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expectDefaults(first);
 
@@ -311,7 +330,9 @@ void main() {
 
     repository.writeAttempts.clear();
 
-    final second = await initializer.initialize();
+    final second = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expectDefaults(second);
 
@@ -338,7 +359,7 @@ void main() {
       whereArgs: [DatabaseSchema.nextObjectIdKey],
     );
 
-    await initializer.initialize();
+    await initializer.initialize(preferredLocale: const Locale('en'));
 
     expect(await repository.getValue(languageKey), 'vi');
 
@@ -369,7 +390,7 @@ void main() {
       orderBy: 'group_id',
     );
 
-    await initializer.initialize();
+    await initializer.initialize(preferredLocale: const Locale('en'));
 
     final after = await appDatabase.database.query(
       DatabaseSchema.configurationTable,
@@ -384,7 +405,7 @@ void main() {
   test('SIT-15 - Restore settings after database reopening', () async {
     await seedSettings(theme: 'dark', navigation: 'left', currency: 'EUR');
 
-    await initializer.initialize();
+    await initializer.initialize(preferredLocale: const Locale('en'));
 
     await appDatabase.close();
 
@@ -394,7 +415,9 @@ void main() {
 
     final reopenedInitializer = SettingsInitializer(reopenedRepository);
 
-    final settings = await reopenedInitializer.initialize();
+    final settings = await reopenedInitializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expect(settings.themeMode, ThemeMode.dark);
 
@@ -415,7 +438,10 @@ void main() {
   test('SIT-16 - Propagate metadata read failure', () async {
     repository.failingReadKey = themeKey;
 
-    await expectLater(initializer.initialize(), throwsA(isA<StateError>()));
+    await expectLater(
+      initializer.initialize(preferredLocale: const Locale('en')),
+      throwsA(isA<StateError>()),
+    );
 
     expect(repository.readAttempts, [themeKey]);
 
@@ -431,7 +457,10 @@ void main() {
   test('SIT-17 - Propagate metadata write failure', () async {
     repository.failingWriteKey = themeKey;
 
-    await expectLater(initializer.initialize(), throwsA(isA<StateError>()));
+    await expectLater(
+      initializer.initialize(preferredLocale: const Locale('en')),
+      throwsA(isA<StateError>()),
+    );
 
     expect(repository.writeAttempts, [themeKey]);
 
@@ -445,7 +474,10 @@ void main() {
   test('SIT-18 - Retry after partial initialization', () async {
     repository.failingWriteKey = navigationKey;
 
-    await expectLater(initializer.initialize(), throwsA(isA<StateError>()));
+    await expectLater(
+      initializer.initialize(preferredLocale: const Locale('en')),
+      throwsA(isA<StateError>()),
+    );
 
     expect(await repository.getValue(themeKey), 'system');
 
@@ -457,7 +489,9 @@ void main() {
 
     repository.writeAttempts.clear();
 
-    final settings = await initializer.initialize();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expectDefaults(settings);
 
@@ -471,7 +505,10 @@ void main() {
 
     repository.failingWriteKey = themeKey;
 
-    await expectLater(initializer.initialize(), throwsA(isA<StateError>()));
+    await expectLater(
+      initializer.initialize(preferredLocale: const Locale('en')),
+      throwsA(isA<StateError>()),
+    );
 
     expect(await repository.getValue(themeKey), 'invalid');
 
@@ -479,7 +516,9 @@ void main() {
 
     repository.failingWriteKey = null;
 
-    final settings = await initializer.initialize();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
 
     expectDefaults(settings);
 
@@ -489,8 +528,52 @@ void main() {
   test('SIT-20 - Propagate closed database failure', () async {
     await appDatabase.close();
 
-    await expectLater(initializer.initialize(), throwsA(isA<StateError>()));
+    await expectLater(
+      initializer.initialize(preferredLocale: const Locale('en')),
+      throwsA(isA<StateError>()),
+    );
 
+    expect(repository.writeAttempts, isEmpty);
+  });
+
+  test('SIT-21 - Fresh Vietnamese OS defaults to VND', () async {
+    await repository.setValue(languageKey, 'en');
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('vi', 'VN'),
+    );
+    expect(settings.defaultCurrency, 'VND');
+    expect(await repository.getValue(currencyKey), 'VND');
+    expect(await repository.getValue(languageKey), 'en');
+  });
+
+  test('SIT-22 - Non-Vietnamese OS defaults to USD', () async {
+    await repository.setValue(languageKey, 'vi');
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('ja', 'JP'),
+    );
+    expect(settings.defaultCurrency, 'USD');
+    expect(await repository.getValue(currencyKey), 'USD');
+    expect(await repository.getValue(languageKey), 'vi');
+  });
+
+  test('SIT-23 - Repair legacy empty currency', () async {
+    await seedSettings(currency: '');
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('vi'),
+    );
+    expect(settings.defaultCurrency, 'VND');
+    expect(await repository.getValue(currencyKey), 'VND');
+    expect(repository.writeAttempts, [currencyKey]);
+  });
+
+  test('SIT-24 - Preserve currency after OS locale changes', () async {
+    await initializer.initialize(preferredLocale: const Locale('vi'));
+    repository.writeAttempts.clear();
+    final settings = await initializer.initialize(
+      preferredLocale: const Locale('en'),
+    );
+    expect(settings.defaultCurrency, 'VND');
+    expect(await repository.getValue(currencyKey), 'VND');
     expect(repository.writeAttempts, isEmpty);
   });
 }

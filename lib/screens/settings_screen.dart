@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../core/validation/domain_validation.dart';
 import '../localization/app_localizations.dart';
 import '../settings/app_settings.dart';
 import '../settings/landscape_navigation_position.dart';
@@ -484,6 +486,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   // --------------------------------------------------
+  // Default currency preference
+  // --------------------------------------------------
+
+  Future<void> _selectDefaultCurrency() async {
+    final settings = context.read<AppSettings>();
+
+    await _runPreferenceInteraction(() async {
+      final currentValue = settings.defaultCurrency;
+
+      final selectedValue = await showDialog<String>(
+        context: context,
+        builder: (_) => _DefaultCurrencyDialog(currentValue: currentValue),
+      );
+
+      if (!mounted || selectedValue == null || selectedValue == currentValue) {
+        return;
+      }
+
+      await settings.setDefaultCurrency(selectedValue);
+    });
+  }
+
+  Widget _buildDefaultCurrencyPreference(
+    String currentValue,
+    AppLocalizations localizations,
+  ) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return ListTile(
+          key: const ValueKey('settings-default-currency'),
+          enabled: !_isApplyingPreference,
+          minTileHeight: AppDimensions.minTouchTarget,
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.account_balance_wallet_outlined),
+          title: Text(localizations.t('settings.default_currency')),
+          trailing: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.40),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    currentValue,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: AppDimensions.spacingSm),
+                const Icon(Icons.chevron_right),
+              ],
+            ),
+          ),
+          onTap: _isApplyingPreference ? null : _selectDefaultCurrency,
+        );
+      },
+    );
+  }
+
+  // --------------------------------------------------
   // Reusable presentation
   // --------------------------------------------------
 
@@ -536,6 +597,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           (settings) => settings.landscapeNavigationPosition,
         );
 
+    final defaultCurrency = context.select<AppSettings, String>(
+      (settings) => settings.defaultCurrency,
+    );
+
     return Scaffold(
       appBar: AppBar(title: Text(localizations.t('navigation.settings'))),
       body: SafeArea(
@@ -552,9 +617,131 @@ class _SettingsScreenState extends State<SettingsScreen> {
               landscapeNavigationPosition,
               localizations,
             ),
+            _buildPreferenceDivider(),
+            _buildDefaultCurrencyPreference(defaultCurrency, localizations),
           ],
         ),
       ),
+    );
+  }
+}
+
+// Keep the controller alive for the entire dialog route lifecycle.
+class _DefaultCurrencyDialog extends StatefulWidget {
+  const _DefaultCurrencyDialog({required this.currentValue});
+
+  final String currentValue;
+
+  @override
+  State<_DefaultCurrencyDialog> createState() => _DefaultCurrencyDialogState();
+}
+
+class _DefaultCurrencyDialogState extends State<_DefaultCurrencyDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.currentValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final localizations = context.watch<AppLocalizations>();
+
+    return AlertDialog(
+      key: const ValueKey('settings-default-currency-dialog'),
+      scrollable: true,
+      title: Text(localizations.t('settings.default_currency')),
+      content: TextField(
+        key: const ValueKey('settings-default-currency-input'),
+        controller: _controller,
+        maxLines: 1,
+        maxLength: DomainValidation.maxCurrencyLength,
+        maxLengthEnforcement: MaxLengthEnforcement.truncateAfterCompositionEnds,
+        textCapitalization: TextCapitalization.characters,
+        inputFormatters: const [_UppercaseCurrencyFormatter()],
+        decoration: const InputDecoration(border: OutlineInputBorder()),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('settings-default-currency-cancel'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(localizations.t('common.cancel')),
+        ),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _controller,
+          builder: (context, value, _) {
+            final normalized = value.text.toUpperCase();
+            final canSave =
+                value.composing.isCollapsed &&
+                normalized != widget.currentValue &&
+                DomainValidation.isValidCurrency(normalized);
+
+            return TextButton(
+              key: const ValueKey('settings-default-currency-save'),
+              onPressed: canSave
+                  ? () {
+                      if (ModalRoute.of(context)?.isCurrent == true) {
+                        Navigator.of(context).pop(normalized);
+                      }
+                    }
+                  : null,
+              child: Text(localizations.t('common.save')),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+// Normalize committed text before TextField applies its grapheme limit.
+// Do not interrupt an active IME composition (e.g. Vietnamese typing).
+class _UppercaseCurrencyFormatter extends TextInputFormatter {
+  const _UppercaseCurrencyFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (!newValue.composing.isCollapsed) {
+      return newValue;
+    }
+
+    final text = newValue.text;
+    final uppercase = text.toUpperCase();
+
+    if (uppercase == text) {
+      return newValue;
+    }
+
+    int uppercaseOffset(int offset) {
+      if (offset < 0) {
+        return offset;
+      }
+      return text
+          .substring(0, offset.clamp(0, text.length).toInt())
+          .toUpperCase()
+          .length;
+    }
+
+    return newValue.copyWith(
+      text: uppercase,
+      selection: TextSelection(
+        baseOffset: uppercaseOffset(newValue.selection.baseOffset),
+        extentOffset: uppercaseOffset(newValue.selection.extentOffset),
+        affinity: newValue.selection.affinity,
+        isDirectional: newValue.selection.isDirectional,
+      ),
+      composing: TextRange.empty,
     );
   }
 }
