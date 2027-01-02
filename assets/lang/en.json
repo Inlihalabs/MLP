@@ -4,9 +4,6 @@
     "name": "My Look Planner",
     "tagline": "Small Tools. Real Value."
   },
-  "foundation": {
-    "fallback_test": "English fallback"
-  },
   "common": {
     "language": "Language",
     "save": "Save",
@@ -29,6 +26,18 @@
     "history": "History",
     "statistics": "Statistics",
     "settings": "Settings"
+  },
+  "settings": {
+    "app_preferences": "App preferences",
+    "appearance": "Appearance",
+    "theme_system": "System",
+    "theme_light": "Light",
+    "theme_dark": "Dark",
+    "landscape_navigation": "Menu position in landscape",
+    "select_language": "Select language",
+    "navigation_left": "Left",
+    "navigation_right": "Right",
+    "update_error": "Unable to update settings. Please try again."
   },
   "exit_confirmation": {
     "title": "Exit My Look Planner?",

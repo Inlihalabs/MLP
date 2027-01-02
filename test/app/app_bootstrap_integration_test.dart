@@ -266,6 +266,24 @@ void main() {
     }
   }
 
+  void expectNewDependencyInstances(
+    BuildContext context,
+    List<Object> previousInstances,
+  ) {
+    final currentInstances = captureDependencyInstances(context);
+
+    expect(currentInstances.length, 8);
+    expect(previousInstances.length, 8);
+
+    for (var index = 0; index < 8; index++) {
+      expect(
+        currentInstances[index],
+        isNot(same(previousInstances[index])),
+        reason: 'Dependency was reused at index $index',
+      );
+    }
+  }
+
   // --------------------------------------------------
   // Production shell integration helpers
   // --------------------------------------------------
@@ -493,6 +511,360 @@ void main() {
     expect(find.byType(ApplicationShell), findsOneWidget);
 
     expect(tester.takeException(), isNull);
+  }
+
+  // --------------------------------------------------
+  // Production Settings UI integration helpers
+  // --------------------------------------------------
+
+  Finder productionSettingsScreen() {
+    return find.byType(SettingsScreen);
+  }
+
+  Finder productionSettingsPreference(String key) {
+    return find.descendant(
+      of: productionSettingsScreen(),
+      matching: find.byKey(ValueKey(key)),
+    );
+  }
+
+  Finder productionAppearanceControl() {
+    return productionSettingsPreference('settings-appearance-control');
+  }
+
+  Finder productionLanguageTile() {
+    return productionSettingsPreference('settings-language');
+  }
+
+  Finder productionNavigationOption(LandscapeNavigationPosition position) {
+    return productionSettingsPreference(
+      'settings-landscape-option-${position.name}',
+    );
+  }
+
+  Future<void> ensureProductionPreferenceVisible(
+    WidgetTester tester,
+    Finder target, {
+    required double scrollDelta,
+  }) async {
+    final settingsList = find.descendant(
+      of: productionSettingsScreen(),
+      matching: find.byType(ListView),
+    );
+
+    final scrollable = find.descendant(
+      of: settingsList,
+      matching: find.byType(Scrollable),
+    );
+
+    await tester.scrollUntilVisible(
+      target,
+      scrollDelta,
+      scrollable: scrollable,
+    );
+
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+
+    expect(target, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }
+
+  Future<void> waitForProductionPreferenceCommit(
+    WidgetTester tester,
+    bool Function() condition, {
+    required String description,
+  }) async {
+    await waitForLifecycleCondition(
+      tester,
+      condition,
+      description: description,
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(condition(), isTrue);
+    expect(productionSettingsScreen(), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(tester.takeException(), isNull);
+  }
+
+  Future<void> selectProductionAppearance(
+    WidgetTester tester,
+    ThemeMode mode,
+  ) async {
+    final settings = tester
+        .element(productionSettingsScreen())
+        .read<AppSettings>();
+
+    await ensureProductionPreferenceVisible(
+      tester,
+      productionAppearanceControl(),
+      scrollDelta: -100,
+    );
+
+    final icon = switch (mode) {
+      ThemeMode.light => Icons.light_mode_outlined,
+      ThemeMode.dark => Icons.dark_mode_outlined,
+      ThemeMode.system => Icons.smartphone_outlined,
+    };
+
+    final option = find.descendant(
+      of: productionAppearanceControl(),
+      matching: find.byIcon(icon),
+    );
+
+    expect(option, findsOneWidget);
+
+    await tester.tap(option.hitTestable());
+    await tester.pumpAndSettle();
+
+    await waitForProductionPreferenceCommit(tester, () {
+      final control = tester.widget<SegmentedButton<ThemeMode>>(
+        productionAppearanceControl(),
+      );
+
+      return settings.themeMode == mode &&
+          control.selected.contains(mode) &&
+          control.onSelectionChanged != null;
+    }, description: 'production appearance commit: ${mode.name}');
+  }
+
+  Future<void> selectProductionLanguage(
+    WidgetTester tester,
+    Locale locale,
+  ) async {
+    final localizations = tester
+        .element(productionSettingsScreen())
+        .read<AppLocalizations>();
+
+    await ensureProductionPreferenceVisible(
+      tester,
+      productionLanguageTile(),
+      scrollDelta: 100,
+    );
+
+    await tester.tap(productionLanguageTile().hitTestable());
+
+    await tester.pumpAndSettle();
+
+    final sheet = find.byKey(const ValueKey('settings-language-sheet'));
+
+    expect(sheet, findsOneWidget);
+    expect(find.byType(BottomSheet), findsOneWidget);
+
+    final option = find.descendant(
+      of: sheet,
+      matching: find.byKey(
+        ValueKey('settings-language-option-${locale.languageCode}'),
+      ),
+    );
+
+    expect(option, findsOneWidget);
+
+    await tester.ensureVisible(option);
+    await tester.pumpAndSettle();
+
+    await tester.tap(option.hitTestable());
+    await tester.pumpAndSettle();
+
+    await waitForProductionPreferenceCommit(tester, () {
+      final tile = tester.widget<ListTile>(productionLanguageTile());
+
+      return localizations.locale == locale &&
+          tile.enabled &&
+          tile.onTap != null &&
+          sheet.evaluate().isEmpty;
+    }, description: 'production language commit: ${locale.languageCode}');
+  }
+
+  Future<void> selectProductionNavigationPosition(
+    WidgetTester tester,
+    LandscapeNavigationPosition position,
+  ) async {
+    final settings = tester
+        .element(productionSettingsScreen())
+        .read<AppSettings>();
+
+    final option = productionNavigationOption(position);
+
+    await ensureProductionPreferenceVisible(tester, option, scrollDelta: 100);
+
+    await tester.tap(option.hitTestable());
+    await tester.pumpAndSettle();
+
+    await waitForProductionPreferenceCommit(tester, () {
+      final control = tester.widget<InkWell>(option);
+
+      return settings.landscapeNavigationPosition == position &&
+          control.onTap != null;
+    }, description: 'production navigation commit: ${position.name}');
+  }
+
+  void expectProductionPreferenceRuntime(
+    WidgetTester tester, {
+    required Locale locale,
+    required ThemeMode themeMode,
+    required LandscapeNavigationPosition position,
+  }) {
+    final context = tester.element(productionShell());
+
+    final localizations = context.read<AppLocalizations>();
+    final settings = context.read<AppSettings>();
+
+    expect(localizations.locale, locale);
+    expect(localizations.currentLanguageCode, locale.languageCode);
+
+    expect(settings.themeMode, themeMode);
+    expect(settings.landscapeNavigationPosition, position);
+
+    final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+
+    expect(materialApp.locale, locale);
+    expect(materialApp.themeMode, themeMode);
+
+    final expectedBrightness = switch (themeMode) {
+      ThemeMode.light => Brightness.light,
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.system => tester.binding.platformDispatcher.platformBrightness,
+    };
+
+    expect(Theme.of(context).brightness, expectedBrightness);
+
+    if (productionSettingsScreen().evaluate().isNotEmpty) {
+      final settingsContext = tester.element(productionSettingsScreen());
+
+      expect(Theme.of(settingsContext).brightness, expectedBrightness);
+
+      final title = locale.languageCode == 'vi' ? 'Cài đặt' : 'Settings';
+
+      expect(
+        find.descendant(
+          of: productionSettingsScreen(),
+          matching: find.text(title),
+        ),
+        findsOneWidget,
+      );
+    }
+
+    expect(tester.takeException(), isNull);
+  }
+
+  Future<void> expectProductionPreferenceSelectors(
+    WidgetTester tester, {
+    required Locale locale,
+    required ThemeMode themeMode,
+    required LandscapeNavigationPosition position,
+  }) async {
+    await ensureProductionPreferenceVisible(
+      tester,
+      productionAppearanceControl(),
+      scrollDelta: -100,
+    );
+
+    final appearance = tester.widget<SegmentedButton<ThemeMode>>(
+      productionAppearanceControl(),
+    );
+
+    expect(appearance.selected, equals({themeMode}));
+    expect(appearance.onSelectionChanged, isNotNull);
+
+    await ensureProductionPreferenceVisible(
+      tester,
+      productionLanguageTile(),
+      scrollDelta: 100,
+    );
+
+    final flag = locale.languageCode == 'vi' ? '🇻🇳' : '🇺🇸';
+
+    expect(
+      find.descendant(of: productionLanguageTile(), matching: find.text(flag)),
+      findsOneWidget,
+    );
+
+    final languageTile = tester.widget<ListTile>(productionLanguageTile());
+
+    expect(languageTile.enabled, isTrue);
+    expect(languageTile.onTap, isNotNull);
+
+    await ensureProductionPreferenceVisible(
+      tester,
+      productionNavigationOption(position),
+      scrollDelta: 100,
+    );
+
+    for (final candidate in LandscapeNavigationPosition.values) {
+      final option = productionNavigationOption(candidate);
+      final isSelected = candidate == position;
+
+      expect(option, findsOneWidget);
+
+      expect(
+        find.descendant(
+          of: option,
+          matching: find.byIcon(
+            isSelected
+                ? Icons.check_circle_outline
+                : Icons.radio_button_unchecked,
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      expect(tester.widget<InkWell>(option).onTap, isNotNull);
+    }
+
+    expect(tester.takeException(), isNull);
+  }
+
+  Future<BootstrapTestDatabase> restartProductionShell(
+    WidgetTester tester,
+    BootstrapTestDatabase previousDatabase, {
+    Locale preferredLocale = const Locale('en'),
+  }) async {
+    final previousConnection = previousDatabase.database;
+
+    final previousShellState = tester.state(productionShell());
+
+    await disposeBootstrap(tester, previousDatabase);
+
+    expect(previousDatabase.isOpen, isFalse);
+    expect(previousConnection.isOpen, isFalse);
+    expect(previousShellState.mounted, isFalse);
+
+    expect(find.byType(MyLookPlannerApp, skipOffstage: false), findsNothing);
+
+    expect(productionShell(), findsNothing);
+
+    expect(find.byType(SettingsScreen, skipOffstage: false), findsNothing);
+
+    expect(previousDatabase.hasPendingAttempt, isFalse);
+
+    // Reopen the same database file using a new
+    // AppDatabase instance and a new AppBootstrap.
+
+    final database = await pumpBootstrap(tester, locale: preferredLocale);
+
+    expect(database, isNot(same(previousDatabase)));
+
+    await executeBootstrapAttempt(tester, database);
+
+    await tester.pumpAndSettle();
+
+    expectReady(database);
+
+    expect(database.database, isNot(same(previousConnection)));
+
+    expect(tester.state(productionShell()), isNot(same(previousShellState)));
+
+    expect(database.openCalls, 1);
+    expect(database.openInvocations, 1);
+
+    expectProductionDestination(tester, AppDestination.planner);
+
+    expect(tester.takeException(), isNull);
+
+    return database;
   }
 
   // --------------------------------------------------
@@ -2104,6 +2476,574 @@ void main() {
       verifyIdentity();
 
       await disposeBootstrap(tester, database);
+    },
+  );
+
+  // --------------------------------------------------
+  // Group E - Production Settings UI integration
+  // --------------------------------------------------
+
+  // --------------------------------------------------
+  // PSI-07 - Actual Settings UI mutations
+  // --------------------------------------------------
+
+  testWidgets(
+    'PSI-07: actual Settings UI mutations preserve production runtime',
+    (tester) async {
+      final database = await startProductionShell(tester);
+
+      await initializeProductionScreens(tester);
+
+      await selectProductionDestination(tester, AppDestination.history);
+
+      final context = applicationContext(tester);
+
+      final dependencies = captureDependencyInstances(context);
+      final connection = database.database;
+      final shellState = tester.state(productionShell());
+      final contentHost = tester.element(productionContentHost());
+      final screens = captureProductionScreens(tester);
+
+      expect(screens.length, 4);
+
+      late Map<String, String> originalMetadata;
+
+      await tester.runAsync(() async {
+        originalMetadata = await readMetadata(connection);
+      });
+
+      expect(originalMetadata[SettingsMetadataKeys.language], 'en');
+
+      expect(originalMetadata[SettingsMetadataKeys.themeMode], 'system');
+
+      expect(
+        originalMetadata[SettingsMetadataKeys.landscapeNavigationPosition],
+        'right',
+      );
+
+      void verifyIdentity() {
+        expectProductionIdentity(
+          tester,
+          database,
+          dependencies: dependencies,
+          connection: connection,
+          shellState: shellState,
+          contentHost: contentHost,
+          screens: screens,
+        );
+      }
+
+      expectProductionPreferenceRuntime(
+        tester,
+        locale: const Locale('en'),
+        themeMode: ThemeMode.system,
+        position: LandscapeNavigationPosition.right,
+      );
+
+      await openProductionSettings(tester);
+
+      final settingsElement = tester.element(productionSettingsScreen());
+
+      void verifySettingsIdentity() {
+        expect(
+          tester.element(productionSettingsScreen()),
+          same(settingsElement),
+        );
+
+        expectSameDependencyInstances(settingsElement, dependencies);
+
+        expect(find.byType(NavigationBar), findsNothing);
+        expect(find.byType(NavigationRail), findsNothing);
+
+        verifyIdentity();
+      }
+
+      verifySettingsIdentity();
+
+      // Appearance: System -> Dark.
+      await selectProductionAppearance(tester, ThemeMode.dark);
+
+      expectProductionPreferenceRuntime(
+        tester,
+        locale: const Locale('en'),
+        themeMode: ThemeMode.dark,
+        position: LandscapeNavigationPosition.right,
+      );
+
+      verifySettingsIdentity();
+
+      await tester.runAsync(() async {
+        expect(await readMetadata(connection), {
+          ...originalMetadata,
+          SettingsMetadataKeys.themeMode: 'dark',
+        });
+      });
+
+      // Language: English -> Vietnamese.
+      await selectProductionLanguage(tester, const Locale('vi'));
+
+      expectProductionPreferenceRuntime(
+        tester,
+        locale: const Locale('vi'),
+        themeMode: ThemeMode.dark,
+        position: LandscapeNavigationPosition.right,
+      );
+
+      verifySettingsIdentity();
+
+      await tester.runAsync(() async {
+        expect(await readMetadata(connection), {
+          ...originalMetadata,
+          SettingsMetadataKeys.themeMode: 'dark',
+          SettingsMetadataKeys.language: 'vi',
+        });
+      });
+
+      // Rotate while the same Settings route remains open.
+      await resizeProductionViewport(tester, const Size(850, 393));
+
+      verifySettingsIdentity();
+
+      // Landscape menu: Right -> Left.
+      await selectProductionNavigationPosition(
+        tester,
+        LandscapeNavigationPosition.left,
+      );
+
+      expectProductionPreferenceRuntime(
+        tester,
+        locale: const Locale('vi'),
+        themeMode: ThemeMode.dark,
+        position: LandscapeNavigationPosition.left,
+      );
+
+      verifySettingsIdentity();
+
+      await expectProductionPreferenceSelectors(
+        tester,
+        locale: const Locale('vi'),
+        themeMode: ThemeMode.dark,
+        position: LandscapeNavigationPosition.left,
+      );
+
+      verifySettingsIdentity();
+
+      final expectedMetadata = {
+        ...originalMetadata,
+        SettingsMetadataKeys.themeMode: 'dark',
+        SettingsMetadataKeys.language: 'vi',
+        SettingsMetadataKeys.landscapeNavigationPosition: 'left',
+      };
+
+      await tester.runAsync(() async {
+        expect(await readMetadata(connection), expectedMetadata);
+
+        await DatabaseSchema.validateSystemData(connection);
+      });
+
+      // Return to the original primary destination.
+      await closeProductionSettings(tester);
+
+      expect(settingsElement.mounted, isFalse);
+
+      expectProductionDestination(tester, AppDestination.history);
+
+      expectProductionRailPosition(tester, LandscapeNavigationPosition.left);
+
+      expectProductionPreferenceRuntime(
+        tester,
+        locale: const Locale('vi'),
+        themeMode: ThemeMode.dark,
+        position: LandscapeNavigationPosition.left,
+      );
+
+      verifyIdentity();
+
+      // The relocated rail remains fully functional.
+      await selectProductionDestination(tester, AppDestination.statistics);
+
+      verifyIdentity();
+
+      // Return to portrait without losing runtime state.
+      await resizeProductionViewport(tester, const Size(393, 850));
+
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
+
+      expectProductionDestination(tester, AppDestination.statistics);
+
+      verifyIdentity();
+
+      // Reopening Settings reflects committed preferences.
+      await openProductionSettings(tester);
+
+      final reopenedSettings = tester.element(productionSettingsScreen());
+
+      expect(reopenedSettings, isNot(same(settingsElement)));
+
+      expectSameDependencyInstances(reopenedSettings, dependencies);
+
+      await expectProductionPreferenceSelectors(
+        tester,
+        locale: const Locale('vi'),
+        themeMode: ThemeMode.dark,
+        position: LandscapeNavigationPosition.left,
+      );
+
+      verifyIdentity();
+
+      await closeProductionSettings(tester);
+
+      expectProductionDestination(tester, AppDestination.statistics);
+
+      verifyIdentity();
+
+      await tester.runAsync(() async {
+        expect(await readMetadata(connection), expectedMetadata);
+
+        await DatabaseSchema.validateSystemData(connection);
+      });
+
+      expect(tester.takeException(), isNull);
+
+      await disposeBootstrap(tester, database);
+
+      expect(database.isOpen, isFalse);
+      expect(connection.isOpen, isFalse);
+    },
+  );
+
+  // --------------------------------------------------
+  // PSI-08 - Production Settings cold restart round trip
+  // --------------------------------------------------
+
+  testWidgets(
+    'PSI-08: persisted UI preferences survive repeated cold restarts',
+    (tester) async {
+      // ==============================================
+      // Runtime A - Fresh installation
+      // ==============================================
+
+      final databaseA = await startProductionShell(tester);
+
+      final dependenciesA = captureDependencyInstances(
+        applicationContext(tester),
+      );
+
+      final connectionA = databaseA.database;
+
+      final shellStateA = tester.state(productionShell());
+
+      expectProductionPreferenceRuntime(
+        tester,
+        locale: const Locale('en'),
+        themeMode: ThemeMode.system,
+        position: LandscapeNavigationPosition.right,
+      );
+
+      late Map<String, String> originalMetadata;
+
+      await tester.runAsync(() async {
+        originalMetadata = await readMetadata(connectionA);
+      });
+
+      expect(originalMetadata[SettingsMetadataKeys.language], 'en');
+
+      expect(originalMetadata[SettingsMetadataKeys.themeMode], 'system');
+
+      expect(
+        originalMetadata[SettingsMetadataKeys.landscapeNavigationPosition],
+        'right',
+      );
+
+      await openProductionSettings(tester);
+
+      await expectProductionPreferenceSelectors(
+        tester,
+        locale: const Locale('en'),
+        themeMode: ThemeMode.system,
+        position: LandscapeNavigationPosition.right,
+      );
+
+      // Actual UI mutations.
+
+      await selectProductionAppearance(tester, ThemeMode.dark);
+
+      await selectProductionLanguage(tester, const Locale('vi'));
+
+      await selectProductionNavigationPosition(
+        tester,
+        LandscapeNavigationPosition.left,
+      );
+
+      expectProductionPreferenceRuntime(
+        tester,
+        locale: const Locale('vi'),
+        themeMode: ThemeMode.dark,
+        position: LandscapeNavigationPosition.left,
+      );
+
+      await expectProductionPreferenceSelectors(
+        tester,
+        locale: const Locale('vi'),
+        themeMode: ThemeMode.dark,
+        position: LandscapeNavigationPosition.left,
+      );
+
+      expectSameDependencyInstances(
+        tester.element(productionSettingsScreen()),
+        dependenciesA,
+      );
+
+      final committedMetadataA = {
+        ...originalMetadata,
+        SettingsMetadataKeys.language: 'vi',
+        SettingsMetadataKeys.themeMode: 'dark',
+        SettingsMetadataKeys.landscapeNavigationPosition: 'left',
+      };
+
+      await tester.runAsync(() async {
+        expect(await readMetadata(connectionA), committedMetadataA);
+
+        await DatabaseSchema.validateSystemData(connectionA);
+      });
+
+      await closeProductionSettings(tester);
+
+      await resizeProductionViewport(tester, const Size(850, 393));
+
+      expectProductionRailPosition(tester, LandscapeNavigationPosition.left);
+
+      expect(tester.state(productionShell()), same(shellStateA));
+
+      expect(databaseA.openCalls, 1);
+      expect(databaseA.openInvocations, 1);
+
+      // ==============================================
+      // Runtime B - First cold restart
+      // ==============================================
+
+      final databaseB = await restartProductionShell(
+        tester,
+        databaseA,
+        preferredLocale: const Locale('en'),
+      );
+
+      final contextB = applicationContext(tester);
+
+      final dependenciesB = captureDependencyInstances(contextB);
+
+      final connectionB = databaseB.database;
+
+      final shellStateB = tester.state(productionShell());
+
+      expectNewDependencyInstances(contextB, dependenciesA);
+
+      expect(databaseA.isOpen, isFalse);
+      expect(connectionA.isOpen, isFalse);
+      expect(shellStateA.mounted, isFalse);
+
+      // Persisted Vietnamese must override
+      // the preferred English startup locale.
+
+      expectProductionPreferenceRuntime(
+        tester,
+        locale: const Locale('vi'),
+        themeMode: ThemeMode.dark,
+        position: LandscapeNavigationPosition.left,
+      );
+
+      expectProductionRailPosition(tester, LandscapeNavigationPosition.left);
+
+      expectProductionDestination(tester, AppDestination.planner);
+
+      await tester.runAsync(() async {
+        expect(await readMetadata(connectionB), committedMetadataA);
+
+        await DatabaseSchema.validateSystemData(connectionB);
+      });
+
+      // Verify restored selectors through the
+      // actual landscape Settings entry.
+
+      await openProductionSettings(tester);
+
+      await expectProductionPreferenceSelectors(
+        tester,
+        locale: const Locale('vi'),
+        themeMode: ThemeMode.dark,
+        position: LandscapeNavigationPosition.left,
+      );
+
+      expectSameDependencyInstances(
+        tester.element(productionSettingsScreen()),
+        dependenciesB,
+      );
+
+      final settingsElementB = tester.element(productionSettingsScreen());
+
+      // Return to portrait while keeping the
+      // restored Settings route alive.
+
+      await resizeProductionViewport(tester, const Size(393, 850));
+
+      expect(
+        tester.element(productionSettingsScreen()),
+        same(settingsElementB),
+      );
+
+      // Reverse all preferences through actual UI.
+
+      await selectProductionAppearance(tester, ThemeMode.system);
+
+      await selectProductionLanguage(tester, const Locale('en'));
+
+      await selectProductionNavigationPosition(
+        tester,
+        LandscapeNavigationPosition.right,
+      );
+
+      expectProductionPreferenceRuntime(
+        tester,
+        locale: const Locale('en'),
+        themeMode: ThemeMode.system,
+        position: LandscapeNavigationPosition.right,
+      );
+
+      await expectProductionPreferenceSelectors(
+        tester,
+        locale: const Locale('en'),
+        themeMode: ThemeMode.system,
+        position: LandscapeNavigationPosition.right,
+      );
+
+      expect(
+        tester.element(productionSettingsScreen()),
+        same(settingsElementB),
+      );
+
+      expectSameDependencyInstances(settingsElementB, dependenciesB);
+
+      await tester.runAsync(() async {
+        expect(await readMetadata(connectionB), originalMetadata);
+
+        await DatabaseSchema.validateSystemData(connectionB);
+      });
+
+      await closeProductionSettings(tester);
+
+      expect(settingsElementB.mounted, isFalse);
+
+      await resizeProductionViewport(tester, const Size(850, 393));
+
+      expectProductionRailPosition(tester, LandscapeNavigationPosition.right);
+
+      expect(tester.state(productionShell()), same(shellStateB));
+
+      expect(databaseB.database, same(connectionB));
+      expect(databaseB.openCalls, 1);
+      expect(databaseB.openInvocations, 1);
+
+      // ==============================================
+      // Runtime C - Second cold restart
+      // ==============================================
+
+      final databaseC = await restartProductionShell(
+        tester,
+        databaseB,
+        preferredLocale: const Locale('vi'),
+      );
+
+      final contextC = applicationContext(tester);
+
+      final dependenciesC = captureDependencyInstances(contextC);
+
+      final connectionC = databaseC.database;
+
+      expectNewDependencyInstances(contextC, dependenciesA);
+
+      expectNewDependencyInstances(contextC, dependenciesB);
+
+      expect(connectionC, isNot(same(connectionA)));
+
+      expect(connectionC, isNot(same(connectionB)));
+
+      expect(databaseA.isOpen, isFalse);
+      expect(databaseB.isOpen, isFalse);
+
+      expect(connectionA.isOpen, isFalse);
+      expect(connectionB.isOpen, isFalse);
+
+      expect(shellStateA.mounted, isFalse);
+      expect(shellStateB.mounted, isFalse);
+
+      // Persisted English must override
+      // the preferred Vietnamese startup locale.
+
+      expectProductionPreferenceRuntime(
+        tester,
+        locale: const Locale('en'),
+        themeMode: ThemeMode.system,
+        position: LandscapeNavigationPosition.right,
+      );
+
+      expectProductionRailPosition(tester, LandscapeNavigationPosition.right);
+
+      expectProductionDestination(tester, AppDestination.planner);
+
+      await openProductionSettings(tester);
+
+      await expectProductionPreferenceSelectors(
+        tester,
+        locale: const Locale('en'),
+        themeMode: ThemeMode.system,
+        position: LandscapeNavigationPosition.right,
+      );
+
+      expectSameDependencyInstances(
+        tester.element(productionSettingsScreen()),
+        dependenciesC,
+      );
+
+      await closeProductionSettings(tester);
+
+      await resizeProductionViewport(tester, const Size(393, 850));
+
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
+
+      expectProductionDestination(tester, AppDestination.planner);
+
+      expectSameDependencyInstances(applicationContext(tester), dependenciesC);
+
+      await tester.runAsync(() async {
+        expect(await readMetadata(connectionC), originalMetadata);
+
+        await DatabaseSchema.validateSystemData(connectionC);
+      });
+
+      expect(databaseC.openCalls, 1);
+      expect(databaseC.openInvocations, 1);
+
+      expect(tester.takeException(), isNull);
+
+      // ==============================================
+      // Final cleanup
+      // ==============================================
+
+      await disposeBootstrap(tester, databaseC);
+
+      expect(databaseA.isOpen, isFalse);
+      expect(databaseB.isOpen, isFalse);
+      expect(databaseC.isOpen, isFalse);
+
+      expect(connectionA.isOpen, isFalse);
+      expect(connectionB.isOpen, isFalse);
+      expect(connectionC.isOpen, isFalse);
+
+      expect(productionShell(), findsNothing);
+
+      expect(tester.takeException(), isNull);
     },
   );
 }

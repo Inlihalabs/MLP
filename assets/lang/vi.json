@@ -27,6 +27,18 @@
     "statistics": "Thống kê",
     "settings": "Cài đặt"
   },
+  "settings": {
+    "app_preferences": "Tùy chọn ứng dụng",
+    "appearance": "Giao diện",
+    "theme_system": "Hệ thống",
+    "theme_light": "Sáng",
+    "theme_dark": "Tối",
+    "landscape_navigation": "Vị trí menu khi xoay ngang",
+    "select_language": "Chọn ngôn ngữ",
+    "navigation_left": "Bên trái",
+    "navigation_right": "Bên phải",
+    "update_error": "Không thể cập nhật cài đặt. Vui lòng thử lại."
+  },
     "exit_confirmation": {
     "title": "Thoát My Look Planner?",
     "message": "Bạn có chắc chắn muốn thoát ứng dụng không?"

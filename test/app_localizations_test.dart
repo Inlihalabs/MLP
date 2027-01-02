@@ -8,6 +8,10 @@ import 'package:my_look_planner/localization/app_localizations.dart';
 
 import 'helpers/test_app.dart';
 
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -130,6 +134,54 @@ void main() {
   });
 
   test('Missing localized translation falls back to English', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+    rootBundle.clear();
+
+    addTearDown(() {
+      messenger.setMockMessageHandler('flutter/assets', null);
+      rootBundle.clear();
+    });
+
+    const englishFixture = {
+      'fixture': {
+        'fallback_only': 'English fallback',
+        'localized_value': 'English value',
+      },
+    };
+
+    const vietnameseFixture = {
+      'fixture': {'localized_value': 'Giá trị tiếng Việt'},
+    };
+
+    messenger.setMockMessageHandler('flutter/assets', (message) async {
+      if (message == null) {
+        return null;
+      }
+
+      final assetPath = utf8.decode(
+        message.buffer.asUint8List(
+          message.offsetInBytes,
+          message.lengthInBytes,
+        ),
+      );
+
+      final fixture = switch (assetPath) {
+        'assets/lang/en.json' => englishFixture,
+        'assets/lang/vi.json' => vietnameseFixture,
+        _ => null,
+      };
+
+      if (fixture == null) {
+        return null;
+      }
+
+      final bytes = utf8.encode(jsonEncode(fixture));
+
+      return ByteData.sublistView(Uint8List.fromList(bytes));
+    });
+
     final localizations = AppLocalizations();
     addTearDown(localizations.dispose);
 
@@ -138,6 +190,10 @@ void main() {
 
     expect(localizations.currentLanguageCode, 'vi');
 
-    expect(localizations.t('foundation.fallback_test'), 'English fallback');
+    expect(localizations.t('fixture.localized_value'), 'Giá trị tiếng Việt');
+
+    expect(localizations.t('fixture.fallback_only'), 'English fallback');
+
+    expect(localizations.t('fixture.unknown'), 'fixture.unknown');
   });
 }
