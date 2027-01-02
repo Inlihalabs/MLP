@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,74 +7,16 @@ import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:my_look_planner/app/app.dart';
-import 'package:my_look_planner/app/app_bootstrap.dart';
+
 import 'package:my_look_planner/data/database/app_database.dart';
 import 'package:my_look_planner/data/database/database_schema.dart';
-import 'package:my_look_planner/localization/app_localizations.dart';
+
 import 'package:my_look_planner/screens/foundation_screen.dart';
 import 'package:my_look_planner/screens/startup_error_screen.dart';
 
-// --------------------------------------------------
-// Test-only asynchronous database adapter
-// --------------------------------------------------
+import 'package:my_look_planner/settings/settings_metadata_keys.dart';
 
-class BootstrapTestDatabase extends AppDatabase {
-  BootstrapTestDatabase({
-    required String databasePath,
-    Future<void> Function(Database db)? validator,
-  }) : super(
-         factory: databaseFactoryFfi,
-         databasePath: databasePath,
-         schemaVersion: DatabaseSchema.version,
-         onCreate: DatabaseSchema.create,
-         onValidate: validator ?? DatabaseSchema.validateSystemData,
-       );
-
-  Completer<void>? _pendingAttempt;
-
-  int openCalls = 0;
-
-  @override
-  Future<void> open() {
-    if (_pendingAttempt != null) {
-      return _pendingAttempt!.future;
-    }
-
-    openCalls++;
-
-    final attempt = Completer<void>();
-
-    _pendingAttempt = attempt;
-
-    return attempt.future;
-  }
-
-  Future<void> executePendingAttempt() async {
-    final attempt = _pendingAttempt;
-
-    if (attempt == null) {
-      throw StateError('No pending database opening attempt.');
-    }
-
-    Object? failure;
-    StackTrace? failureStackTrace;
-
-    try {
-      await super.open();
-    } catch (error, stackTrace) {
-      failure = error;
-      failureStackTrace = stackTrace;
-    }
-
-    _pendingAttempt = null;
-
-    if (failure != null) {
-      attempt.completeError(failure, failureStackTrace);
-    } else {
-      attempt.complete();
-    }
-  }
-}
+import '../helpers/bootstrap_test_helper.dart';
 
 // --------------------------------------------------
 // Bootstrap initialization integration tests
@@ -118,12 +59,6 @@ void main() {
     Future<void> Function(Database db)? validator,
     Locale locale = const Locale('en'),
   }) async {
-    final localizations = AppLocalizations();
-
-    await tester.runAsync(() async {
-      await localizations.initialize(preferredLocale: locale);
-    });
-
     final database = BootstrapTestDatabase(
       databasePath: databasePath,
       validator: validator,
@@ -131,9 +66,7 @@ void main() {
 
     managedDatabase = database;
 
-    await tester.pumpWidget(
-      AppBootstrap(localizations: localizations, appDatabase: database),
-    );
+    await pumpTestBootstrap(tester, database, locale: locale);
 
     return database;
   }
@@ -142,11 +75,7 @@ void main() {
     WidgetTester tester,
     BootstrapTestDatabase database,
   ) async {
-    await tester.runAsync(() async {
-      await database.executePendingAttempt();
-    });
-
-    await tester.pumpAndSettle();
+    await executeBootstrapAttempt(tester, database);
   }
 
   Future<void> seedDatabase(
@@ -219,6 +148,19 @@ void main() {
     await tester.pump();
   }
 
+  Future<void> disposeBootstrap(
+    WidgetTester tester,
+    BootstrapTestDatabase database,
+  ) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    await tester.pump();
+
+    await tester.runAsync(() async {
+      await database.close();
+    });
+  }
+
   // --------------------------------------------------
   // BIV-01 - Fresh production database
   // --------------------------------------------------
@@ -245,10 +187,25 @@ void main() {
       );
 
       expect(groups.length, 10);
-      expect(metadata.length, 2);
+      expect(metadata.length, 6);
+
+      final values = {for (final row in metadata) row['key']: row['value']};
+
+      expect(values[DatabaseSchema.nextObjectIdKey], '1');
+
+      expect(values[DatabaseSchema.nextPlanIdKey], '1');
+
+      expect(values[SettingsMetadataKeys.language], 'en');
+
+      expect(values[SettingsMetadataKeys.themeMode], 'system');
+
+      expect(values[SettingsMetadataKeys.landscapeNavigationPosition], 'right');
+
+      expect(values[SettingsMetadataKeys.defaultCurrency], '');
 
       await DatabaseSchema.validateSystemData(database.database);
     });
+    await disposeBootstrap(tester, database);
   });
 
   // --------------------------------------------------
@@ -306,8 +263,17 @@ void main() {
 
       expect(values['customMetadata'], 'preserve me');
 
-      expect(metadata.length, 3);
+      expect(metadata.length, 7);
+
+      expect(values[SettingsMetadataKeys.language], 'en');
+
+      expect(values[SettingsMetadataKeys.themeMode], 'system');
+
+      expect(values[SettingsMetadataKeys.landscapeNavigationPosition], 'right');
+
+      expect(values[SettingsMetadataKeys.defaultCurrency], '');
     });
+    await disposeBootstrap(tester, database);
   });
 
   // --------------------------------------------------
@@ -345,6 +311,7 @@ void main() {
 
     expect(validationCount, 1);
     expectReady(database);
+    await disposeBootstrap(tester, database);
   });
 
   // --------------------------------------------------
@@ -370,6 +337,7 @@ void main() {
       find.textContaining('At least one system group must be enabled'),
       findsNothing,
     );
+    await disposeBootstrap(tester, database);
   });
 
   // --------------------------------------------------
@@ -397,6 +365,7 @@ void main() {
     expect(database.openCalls, 1);
 
     expect(find.textContaining(DatabaseSchema.nextPlanIdKey), findsNothing);
+    await disposeBootstrap(tester, database);
   });
 
   // --------------------------------------------------
@@ -455,6 +424,7 @@ void main() {
         await inspectionDb.close();
       }
     });
+    await disposeBootstrap(tester, database);
   });
 
   // --------------------------------------------------
@@ -500,6 +470,7 @@ void main() {
 
     expect(validationCount, 2);
     expect(database.openCalls, 2);
+    await disposeBootstrap(tester, database);
   });
 
   // --------------------------------------------------
@@ -539,5 +510,6 @@ void main() {
     await tester.pump();
 
     expect(database.openCalls, 1);
+    await disposeBootstrap(tester, database);
   });
 }

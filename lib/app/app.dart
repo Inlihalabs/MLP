@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../localization/app_localizations.dart';
 import '../screens/foundation_screen.dart';
 import '../theme/app_theme.dart';
+import '../settings/app_settings.dart';
 
 class MyLookPlannerApp extends StatelessWidget {
   const MyLookPlannerApp({super.key});
@@ -13,11 +14,15 @@ class MyLookPlannerApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final localizations = context.watch<AppLocalizations>();
 
+    final themeMode = context.select<AppSettings, ThemeMode>(
+      (settings) => settings.themeMode,
+    );
+
     return MaterialApp(
       title: 'My Look Planner',
       debugShowCheckedModeBanner: false,
 
-      themeMode: ThemeMode.system,
+      themeMode: themeMode,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
 
