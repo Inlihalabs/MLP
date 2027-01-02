@@ -3,7 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
 import '../localization/app_localizations.dart';
-import '../screens/foundation_screen.dart';
+import 'application_shell.dart';
 import '../theme/app_theme.dart';
 import '../settings/app_settings.dart';
 
@@ -31,7 +31,7 @@ class MyLookPlannerApp extends StatelessWidget {
 
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
 
-      home: const FoundationScreen(),
+      home: const ApplicationShell(),
     );
   }
 }

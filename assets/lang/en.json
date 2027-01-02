@@ -5,14 +5,14 @@
     "tagline": "Small Tools. Real Value."
   },
   "foundation": {
-    "title": "Production Foundation",
     "fallback_test": "English fallback"
   },
   "common": {
     "language": "Language",
     "save": "Save",
     "cancel": "Cancel",
-    "ok": "OK"
+    "ok": "OK",
+    "exit": "Exit"
   },
   "languages": {
     "en": "English",
@@ -22,5 +22,16 @@
     "error_title": "Unable to start",
     "error_message": "My Look Planner could not open its database. Please try again.",
     "retry": "Try again"
-    }
+  },
+  "navigation": {
+    "planner": "Planner",
+    "collection": "Collection",
+    "history": "History",
+    "statistics": "Statistics",
+    "settings": "Settings"
+  },
+  "exit_confirmation": {
+    "title": "Exit My Look Planner?",
+    "message": "Are you sure you want to exit the app?"
+  }
 }

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import 'package:my_look_planner/app/application_shell.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:my_look_planner/localization/app_localizations.dart';
@@ -65,20 +68,63 @@ void main() {
   });
 
   testWidgets('Language switching updates the UI', (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(393, 850);
+
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     await tester.pumpWidget(await createTestApp(tester));
     await tester.pumpAndSettle();
 
-    expect(find.text('Production Foundation'), findsOneWidget);
+    final shell = find.byType(ApplicationShell);
 
-    await tester.tap(find.text('Tiếng Việt'));
+    expect(shell, findsOneWidget);
+
+    final shellState = tester.state(shell);
+
+    final localizations = tester.element(shell).read<AppLocalizations>();
+
+    Finder appBarTitle(String title) {
+      return find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text(title),
+      );
+    }
+
+    expect(localizations.currentLanguageCode, 'en');
+    expect(appBarTitle('Planner'), findsOneWidget);
+    expect(find.text('Collection'), findsOneWidget);
+    expect(find.text('History'), findsOneWidget);
+    expect(find.text('Statistics'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await localizations.setLocale(const Locale('vi'));
+    });
+
     await tester.pumpAndSettle();
 
-    expect(find.text('Nền tảng phát triển'), findsOneWidget);
+    expect(localizations.currentLanguageCode, 'vi');
+    expect(appBarTitle('Kế hoạch'), findsOneWidget);
+    expect(find.text('Bộ sưu tập'), findsOneWidget);
+    expect(find.text('Lịch sử'), findsOneWidget);
+    expect(find.text('Thống kê'), findsOneWidget);
 
-    await tester.tap(find.text('English'));
+    expect(tester.state(shell), same(shellState));
+
+    await tester.runAsync(() async {
+      await localizations.setLocale(const Locale('en'));
+    });
+
     await tester.pumpAndSettle();
 
-    expect(find.text('Production Foundation'), findsOneWidget);
+    expect(localizations.currentLanguageCode, 'en');
+    expect(appBarTitle('Planner'), findsOneWidget);
+    expect(find.text('Collection'), findsOneWidget);
+    expect(find.text('History'), findsOneWidget);
+    expect(find.text('Statistics'), findsOneWidget);
+
+    expect(tester.state(shell), same(shellState));
 
     expect(tester.takeException(), isNull);
   });

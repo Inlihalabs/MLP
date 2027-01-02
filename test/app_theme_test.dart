@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/test_app.dart';
 
-import 'package:my_look_planner/screens/foundation_screen.dart';
+import 'package:my_look_planner/app/application_shell.dart';
 import 'package:my_look_planner/theme/app_theme.dart';
 
 void main() {
@@ -25,7 +25,11 @@ void main() {
     await tester.pumpWidget(await createTestApp(tester));
     await tester.pumpAndSettle();
 
-    final screen = find.byType(FoundationScreen);
+    final screen = find.byType(ApplicationShell);
+
+    expect(screen, findsOneWidget);
+
+    final shellState = tester.state(screen);
 
     expect(Theme.of(tester.element(screen)).brightness, Brightness.light);
 
@@ -34,6 +38,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(Theme.of(tester.element(screen)).brightness, Brightness.dark);
+
+    expect(tester.state(screen), same(shellState));
 
     expect(tester.takeException(), isNull);
   });

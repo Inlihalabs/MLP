@@ -9,7 +9,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:my_look_planner/app/app.dart';
 import 'package:my_look_planner/data/database/app_database.dart';
 import 'package:my_look_planner/localization/app_localizations.dart';
-import 'package:my_look_planner/screens/foundation_screen.dart';
+import 'package:my_look_planner/app/application_shell.dart';
 import 'package:my_look_planner/screens/startup_error_screen.dart';
 
 import '../helpers/bootstrap_test_helper.dart';
@@ -106,7 +106,7 @@ void main() {
 
     expect(find.byType(MyLookPlannerApp), findsOneWidget);
 
-    expect(find.byType(FoundationScreen), findsOneWidget);
+    expect(find.byType(ApplicationShell), findsOneWidget);
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
 
@@ -124,7 +124,7 @@ void main() {
 
     await executeBootstrapAttempt(tester, database);
 
-    final context = tester.element(find.byType(FoundationScreen));
+    final context = tester.element(find.byType(ApplicationShell));
 
     final injectedDatabase = context.read<AppDatabase>();
 
@@ -191,11 +191,11 @@ void main() {
 
     expect(database.isOpen, isTrue);
 
-    expect(find.byType(FoundationScreen), findsOneWidget);
+    expect(find.byType(ApplicationShell), findsOneWidget);
 
     expect(find.byType(StartupErrorScreen), findsNothing);
 
-    final context = tester.element(find.byType(FoundationScreen));
+    final context = tester.element(find.byType(ApplicationShell));
 
     expect(identical(context.read<AppDatabase>(), database), isTrue);
 
@@ -235,11 +235,11 @@ void main() {
     expect(database.openCalls, 4);
     expect(database.isOpen, isTrue);
 
-    expect(find.byType(FoundationScreen), findsOneWidget);
+    expect(find.byType(ApplicationShell), findsOneWidget);
 
     expect(find.byType(StartupErrorScreen), findsNothing);
 
-    final context = tester.element(find.byType(FoundationScreen));
+    final context = tester.element(find.byType(ApplicationShell));
 
     final localizations = context.read<AppLocalizations>();
 

@@ -15,12 +15,19 @@ import 'package:my_look_planner/data/repositories/metadata_repository.dart';
 import 'package:my_look_planner/data/repositories/planning_repository.dart';
 import 'package:my_look_planner/localization/app_localizations.dart';
 import 'package:my_look_planner/models/system_group.dart';
-import 'package:my_look_planner/screens/foundation_screen.dart';
+import 'package:my_look_planner/app/application_shell.dart';
 import 'package:my_look_planner/screens/startup_error_screen.dart';
 import 'package:my_look_planner/settings/app_settings.dart';
 import 'package:my_look_planner/settings/group_configuration_state.dart';
 import 'package:my_look_planner/settings/landscape_navigation_position.dart';
 import 'package:my_look_planner/settings/settings_metadata_keys.dart';
+
+import 'package:my_look_planner/app/app_destination.dart';
+import 'package:my_look_planner/screens/collection_screen.dart';
+import 'package:my_look_planner/screens/history_screen.dart';
+import 'package:my_look_planner/screens/planner_screen.dart';
+import 'package:my_look_planner/screens/settings_screen.dart';
+import 'package:my_look_planner/screens/statistics_screen.dart';
 
 import '../helpers/bootstrap_test_helper.dart';
 import '../helpers/group_snapshot_failure_database.dart';
@@ -112,7 +119,7 @@ void main() {
 
     expect(find.byType(MyLookPlannerApp), findsOneWidget);
 
-    expect(find.byType(FoundationScreen), findsOneWidget);
+    expect(find.byType(ApplicationShell), findsOneWidget);
 
     expect(find.byType(StartupErrorScreen), findsNothing);
 
@@ -126,7 +133,7 @@ void main() {
 
     expect(find.byType(MyLookPlannerApp), findsNothing);
 
-    expect(find.byType(FoundationScreen), findsNothing);
+    expect(find.byType(ApplicationShell), findsNothing);
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
   }
@@ -181,7 +188,7 @@ void main() {
   }
 
   BuildContext applicationContext(WidgetTester tester) {
-    return tester.element(find.byType(FoundationScreen));
+    return tester.element(find.byType(ApplicationShell));
   }
 
   Future<void> disposeBootstrap(
@@ -222,7 +229,7 @@ void main() {
   void expectApplicationNotPublished() {
     expect(find.byType(MyLookPlannerApp), findsNothing);
 
-    expect(find.byType(FoundationScreen), findsNothing);
+    expect(find.byType(ApplicationShell), findsNothing);
 
     expect(find.byType(StartupErrorScreen), findsNothing);
   }
@@ -257,6 +264,235 @@ void main() {
         reason: 'Dependency identity changed at index $index',
       );
     }
+  }
+
+  // --------------------------------------------------
+  // Production shell integration helpers
+  // --------------------------------------------------
+
+  const primaryScreenTypes = <AppDestination, Type>{
+    AppDestination.planner: PlannerScreen,
+    AppDestination.collection: CollectionScreen,
+    AppDestination.history: HistoryScreen,
+    AppDestination.statistics: StatisticsScreen,
+  };
+
+  Finder productionShell() {
+    return find.byType(ApplicationShell, skipOffstage: false);
+  }
+
+  Finder productionContentHost() {
+    return find.descendant(
+      of: productionShell(),
+      matching: find.byType(IndexedStack, skipOffstage: false),
+      skipOffstage: false,
+    );
+  }
+
+  Finder productionScreen(AppDestination destination) {
+    return find.byType(primaryScreenTypes[destination]!, skipOffstage: false);
+  }
+
+  void configureProductionViewport(WidgetTester tester) {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(393, 850);
+
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+  }
+
+  Future<BootstrapTestDatabase> startProductionShell(
+    WidgetTester tester,
+  ) async {
+    configureProductionViewport(tester);
+
+    final database = await pumpBootstrap(tester);
+
+    await executeBootstrapAttempt(tester, database);
+
+    await tester.pumpAndSettle();
+
+    expectReady(database);
+
+    return database;
+  }
+
+  Future<void> resizeProductionViewport(WidgetTester tester, Size size) async {
+    tester.view.physicalSize = size;
+
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+  }
+
+  void expectProductionDestination(
+    WidgetTester tester,
+    AppDestination destination,
+  ) {
+    final host = tester.widget<IndexedStack>(productionContentHost());
+
+    expect(host.index, destination.index);
+
+    final bar = find.byType(NavigationBar);
+    final rail = find.byType(NavigationRail);
+
+    if (bar.evaluate().isNotEmpty) {
+      expect(bar, findsOneWidget);
+      expect(rail, findsNothing);
+
+      expect(
+        tester.widget<NavigationBar>(bar).selectedIndex,
+        destination.index,
+      );
+    } else {
+      expect(rail, findsOneWidget);
+
+      expect(
+        tester.widget<NavigationRail>(rail).selectedIndex,
+        destination.index,
+      );
+    }
+
+    expect(productionScreen(destination), findsOneWidget);
+  }
+
+  Future<void> selectProductionDestination(
+    WidgetTester tester,
+    AppDestination destination,
+  ) async {
+    final bar = find.byType(NavigationBar);
+
+    if (bar.evaluate().isNotEmpty) {
+      await tester.tap(
+        find.byType(NavigationDestination).at(destination.index),
+      );
+    } else {
+      final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+
+      final item = rail.destinations[destination.index];
+
+      final target = find.byWidget(
+        rail.selectedIndex == destination.index ? item.selectedIcon : item.icon,
+      );
+
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+    }
+
+    await tester.pumpAndSettle();
+
+    expectProductionDestination(tester, destination);
+
+    expect(tester.takeException(), isNull);
+  }
+
+  Future<void> initializeProductionScreens(WidgetTester tester) async {
+    for (final destination in AppDestination.values) {
+      await selectProductionDestination(tester, destination);
+    }
+  }
+
+  Map<AppDestination, Element> captureProductionScreens(WidgetTester tester) {
+    return {
+      for (final destination in AppDestination.values)
+        if (productionScreen(destination).evaluate().isNotEmpty)
+          destination: tester.element(productionScreen(destination)),
+    };
+  }
+
+  void expectSameProductionScreens(
+    WidgetTester tester,
+    Map<AppDestination, Element> originalScreens,
+  ) {
+    for (final entry in originalScreens.entries) {
+      expect(
+        tester.element(productionScreen(entry.key)),
+        same(entry.value),
+        reason: 'Screen identity changed: ${entry.key.name}',
+      );
+    }
+  }
+
+  void expectProductionIdentity(
+    WidgetTester tester,
+    BootstrapTestDatabase database, {
+    required List<Object> dependencies,
+    required Object connection,
+    required State shellState,
+    required Element contentHost,
+    required Map<AppDestination, Element> screens,
+  }) {
+    expect(tester.state(productionShell()), same(shellState));
+
+    expect(tester.element(productionContentHost()), same(contentHost));
+
+    expectSameProductionScreens(tester, screens);
+
+    expectSameDependencyInstances(
+      tester.element(productionShell()),
+      dependencies,
+    );
+
+    expect(database.database, same(connection));
+
+    expect(database.isOpen, isTrue);
+    expect(database.openCalls, 1);
+    expect(database.openInvocations, 1);
+
+    expect(tester.takeException(), isNull);
+  }
+
+  void expectProductionRailPosition(
+    WidgetTester tester,
+    LandscapeNavigationPosition position,
+  ) {
+    final rail = find.byType(NavigationRail);
+
+    expect(rail, findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+
+    final railRect = tester.getRect(rail);
+    final contentRect = tester.getRect(productionContentHost());
+
+    if (position == LandscapeNavigationPosition.left) {
+      expect(railRect.right, lessThanOrEqualTo(contentRect.left));
+    } else {
+      expect(railRect.left, greaterThanOrEqualTo(contentRect.right));
+    }
+  }
+
+  Future<void> openProductionSettings(WidgetTester tester) async {
+    final entry = find.byKey(const ValueKey('settings-entry'));
+
+    expect(entry, findsOneWidget);
+
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(entry.hitTestable());
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SettingsScreen), findsOneWidget);
+
+    expect(find.byType(ApplicationShell), findsNothing);
+    expect(productionShell(), findsOneWidget);
+
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(NavigationRail), findsNothing);
+
+    expect(tester.takeException(), isNull);
+  }
+
+  Future<void> closeProductionSettings(WidgetTester tester) async {
+    await tester.tap(find.byType(BackButton));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SettingsScreen, skipOffstage: false), findsNothing);
+
+    expect(find.byType(ApplicationShell), findsOneWidget);
+
+    expect(tester.takeException(), isNull);
   }
 
   // --------------------------------------------------
@@ -1386,4 +1622,488 @@ void main() {
 
     await disposeBootstrap(tester, database);
   });
+
+  // --------------------------------------------------
+  // Group D - Production shell integration
+  // --------------------------------------------------
+
+  // --------------------------------------------------
+  // PSI-01 - Production cold start
+  // --------------------------------------------------
+
+  testWidgets('PSI-01: production cold start initializes only Planner', (
+    tester,
+  ) async {
+    final database = await startProductionShell(tester);
+
+    final context = applicationContext(tester);
+
+    final dependencies = captureDependencyInstances(context);
+
+    expect(dependencies.length, 8);
+    expect(context.read<AppDatabase>(), same(database));
+
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).home,
+      isA<ApplicationShell>(),
+    );
+
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+
+    expectProductionDestination(tester, AppDestination.planner);
+
+    expect(productionScreen(AppDestination.planner), findsOneWidget);
+
+    for (final destination in AppDestination.values) {
+      if (destination != AppDestination.planner) {
+        expect(productionScreen(destination), findsNothing);
+      }
+    }
+
+    expect(find.byType(SettingsScreen, skipOffstage: false), findsNothing);
+
+    expect(database.openCalls, 1);
+    expect(database.openInvocations, 1);
+
+    expect(tester.takeException(), isNull);
+
+    await disposeBootstrap(tester, database);
+  });
+
+  // --------------------------------------------------
+  // PSI-02 - Primary navigation and dependency identity
+  // --------------------------------------------------
+
+  testWidgets('PSI-02: primary navigation preserves production dependencies', (
+    tester,
+  ) async {
+    final database = await startProductionShell(tester);
+
+    final dependencies = captureDependencyInstances(applicationContext(tester));
+
+    final connection = database.database;
+
+    final shellState = tester.state(productionShell());
+
+    final contentHost = tester.element(productionContentHost());
+
+    final screens = captureProductionScreens(tester);
+
+    expect(screens.length, 1);
+
+    for (final destination in AppDestination.values) {
+      await selectProductionDestination(tester, destination);
+
+      expectProductionIdentity(
+        tester,
+        database,
+        dependencies: dependencies,
+        connection: connection,
+        shellState: shellState,
+        contentHost: contentHost,
+        screens: screens,
+      );
+
+      screens.putIfAbsent(
+        destination,
+        () => tester.element(productionScreen(destination)),
+      );
+    }
+
+    expect(screens.length, 4);
+
+    for (final destination in AppDestination.values.reversed) {
+      await selectProductionDestination(tester, destination);
+
+      expectProductionIdentity(
+        tester,
+        database,
+        dependencies: dependencies,
+        connection: connection,
+        shellState: shellState,
+        contentHost: contentHost,
+        screens: screens,
+      );
+    }
+
+    await disposeBootstrap(tester, database);
+  });
+
+  // --------------------------------------------------
+  // PSI-03 - Adaptive navigation integration
+  // --------------------------------------------------
+
+  testWidgets(
+    'PSI-03: orientation and rail changes preserve production identity',
+    (tester) async {
+      final database = await startProductionShell(tester);
+
+      await initializeProductionScreens(tester);
+
+      final context = applicationContext(tester);
+
+      final dependencies = captureDependencyInstances(context);
+
+      final connection = database.database;
+
+      final shellState = tester.state(productionShell());
+
+      final contentHost = tester.element(productionContentHost());
+
+      final screens = captureProductionScreens(tester);
+
+      final settings = context.read<AppSettings>();
+
+      expect(screens.length, 4);
+
+      void verifyIdentity() {
+        expectProductionIdentity(
+          tester,
+          database,
+          dependencies: dependencies,
+          connection: connection,
+          shellState: shellState,
+          contentHost: contentHost,
+          screens: screens,
+        );
+      }
+
+      await resizeProductionViewport(tester, const Size(850, 393));
+
+      expectProductionRailPosition(tester, LandscapeNavigationPosition.right);
+
+      expectProductionDestination(tester, AppDestination.statistics);
+
+      verifyIdentity();
+
+      for (final position in [
+        LandscapeNavigationPosition.left,
+        LandscapeNavigationPosition.right,
+      ]) {
+        await tester.runAsync(() async {
+          await settings.setLandscapeNavigationPosition(position);
+        });
+
+        await tester.pumpAndSettle();
+
+        expectProductionRailPosition(tester, position);
+
+        expectProductionDestination(tester, AppDestination.statistics);
+
+        verifyIdentity();
+      }
+
+      await selectProductionDestination(tester, AppDestination.history);
+
+      verifyIdentity();
+
+      await resizeProductionViewport(tester, const Size(393, 850));
+
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
+
+      expectProductionDestination(tester, AppDestination.history);
+
+      verifyIdentity();
+
+      await disposeBootstrap(tester, database);
+    },
+  );
+
+  // --------------------------------------------------
+  // PSI-04 - Runtime language and theme integration
+  // --------------------------------------------------
+
+  testWidgets(
+    'PSI-04: runtime language and theme preserve production identity',
+    (tester) async {
+      final database = await startProductionShell(tester);
+
+      await initializeProductionScreens(tester);
+
+      await selectProductionDestination(tester, AppDestination.collection);
+
+      final context = applicationContext(tester);
+
+      final dependencies = captureDependencyInstances(context);
+
+      final connection = database.database;
+
+      final shellState = tester.state(productionShell());
+
+      final contentHost = tester.element(productionContentHost());
+
+      final screens = captureProductionScreens(tester);
+
+      final localizations = context.read<AppLocalizations>();
+
+      final settings = context.read<AppSettings>();
+
+      expect(screens.length, 4);
+
+      Finder appBarTitle(String title) {
+        return find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text(title),
+        );
+      }
+
+      void verifyIdentity() {
+        expectProductionDestination(tester, AppDestination.collection);
+
+        expectProductionIdentity(
+          tester,
+          database,
+          dependencies: dependencies,
+          connection: connection,
+          shellState: shellState,
+          contentHost: contentHost,
+          screens: screens,
+        );
+      }
+
+      expect(appBarTitle('Collection'), findsOneWidget);
+
+      await tester.runAsync(() async {
+        await localizations.setLocale(const Locale('vi'));
+      });
+
+      await tester.pumpAndSettle();
+
+      expect(appBarTitle('Bộ sưu tập'), findsOneWidget);
+
+      expect(
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
+        const Locale('vi'),
+      );
+
+      verifyIdentity();
+
+      for (final mode in [ThemeMode.dark, ThemeMode.light, ThemeMode.system]) {
+        await tester.runAsync(() async {
+          await settings.setThemeMode(mode);
+        });
+
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+          mode,
+        );
+
+        if (mode != ThemeMode.system) {
+          expect(
+            Theme.of(applicationContext(tester)).brightness,
+            mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+          );
+        }
+
+        verifyIdentity();
+      }
+
+      await tester.runAsync(() async {
+        await localizations.setLocale(const Locale('en'));
+      });
+
+      await tester.pumpAndSettle();
+
+      expect(appBarTitle('Collection'), findsOneWidget);
+
+      expect(
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
+        const Locale('en'),
+      );
+
+      verifyIdentity();
+
+      await disposeBootstrap(tester, database);
+    },
+  );
+
+  // --------------------------------------------------
+  // PSI-05 - Settings route dependency scope
+  // --------------------------------------------------
+
+  testWidgets(
+    'PSI-05: Settings shares production dependencies and preserves navigation',
+    (tester) async {
+      final database = await startProductionShell(tester);
+
+      await initializeProductionScreens(tester);
+
+      final dependencies = captureDependencyInstances(
+        applicationContext(tester),
+      );
+
+      final connection = database.database;
+
+      final shellState = tester.state(productionShell());
+
+      final contentHost = tester.element(productionContentHost());
+
+      final screens = captureProductionScreens(tester);
+
+      expect(screens.length, 4);
+
+      for (final viewport in [const Size(393, 850), const Size(850, 393)]) {
+        await resizeProductionViewport(tester, viewport);
+
+        for (final destination in AppDestination.values) {
+          await selectProductionDestination(tester, destination);
+
+          await openProductionSettings(tester);
+
+          final settingsContext = tester.element(find.byType(SettingsScreen));
+
+          expectSameDependencyInstances(settingsContext, dependencies);
+
+          expectProductionIdentity(
+            tester,
+            database,
+            dependencies: dependencies,
+            connection: connection,
+            shellState: shellState,
+            contentHost: contentHost,
+            screens: screens,
+          );
+
+          await closeProductionSettings(tester);
+
+          expectProductionDestination(tester, destination);
+
+          expectProductionIdentity(
+            tester,
+            database,
+            dependencies: dependencies,
+            connection: connection,
+            shellState: shellState,
+            contentHost: contentHost,
+            screens: screens,
+          );
+        }
+      }
+
+      await disposeBootstrap(tester, database);
+    },
+  );
+
+  // --------------------------------------------------
+  // PSI-06 - Combined production integration
+  // --------------------------------------------------
+
+  testWidgets(
+    'PSI-06: combined runtime changes preserve the production application',
+    (tester) async {
+      final database = await startProductionShell(tester);
+
+      await initializeProductionScreens(tester);
+
+      await selectProductionDestination(tester, AppDestination.history);
+
+      final context = applicationContext(tester);
+
+      final dependencies = captureDependencyInstances(context);
+
+      final connection = database.database;
+
+      final shellState = tester.state(productionShell());
+
+      final contentHost = tester.element(productionContentHost());
+
+      final screens = captureProductionScreens(tester);
+
+      final settings = context.read<AppSettings>();
+
+      final localizations = context.read<AppLocalizations>();
+
+      expect(screens.length, 4);
+
+      void verifyIdentity() {
+        expectProductionIdentity(
+          tester,
+          database,
+          dependencies: dependencies,
+          connection: connection,
+          shellState: shellState,
+          contentHost: contentHost,
+          screens: screens,
+        );
+      }
+
+      await openProductionSettings(tester);
+
+      final settingsElement = tester.element(find.byType(SettingsScreen));
+
+      await resizeProductionViewport(tester, const Size(850, 393));
+
+      await tester.runAsync(() async {
+        await settings.setLandscapeNavigationPosition(
+          LandscapeNavigationPosition.left,
+        );
+
+        await localizations.setLocale(const Locale('vi'));
+
+        await settings.setThemeMode(ThemeMode.dark);
+      });
+
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SettingsScreen), findsOneWidget);
+
+      expect(
+        tester.element(find.byType(SettingsScreen)),
+        same(settingsElement),
+      );
+
+      expectSameDependencyInstances(settingsElement, dependencies);
+
+      expect(find.text('Cài đặt'), findsOneWidget);
+
+      expect(Theme.of(settingsElement).brightness, Brightness.dark);
+
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.byType(NavigationRail), findsNothing);
+
+      verifyIdentity();
+
+      await closeProductionSettings(tester);
+
+      expectProductionRailPosition(tester, LandscapeNavigationPosition.left);
+
+      expectProductionDestination(tester, AppDestination.history);
+
+      verifyIdentity();
+
+      await selectProductionDestination(tester, AppDestination.statistics);
+
+      verifyIdentity();
+
+      await resizeProductionViewport(tester, const Size(393, 850));
+
+      expect(find.byType(NavigationBar), findsOneWidget);
+
+      expectProductionDestination(tester, AppDestination.statistics);
+
+      verifyIdentity();
+
+      await tester.runAsync(() async {
+        await localizations.setLocale(const Locale('en'));
+
+        await settings.setThemeMode(ThemeMode.system);
+
+        await settings.setLandscapeNavigationPosition(
+          LandscapeNavigationPosition.right,
+        );
+      });
+
+      await tester.pumpAndSettle();
+
+      expectProductionDestination(tester, AppDestination.statistics);
+
+      verifyIdentity();
+
+      await disposeBootstrap(tester, database);
+    },
+  );
 }

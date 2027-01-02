@@ -4,14 +4,12 @@
     "name": "My Look Planner",
     "tagline": "Công cụ nhỏ. Giá trị thực."
   },
-  "foundation": {
-    "title": "Nền tảng phát triển"
-  },
   "common": {
     "language": "Ngôn ngữ",
     "save": "Lưu",
     "cancel": "Hủy",
-    "ok": "OK"
+    "ok": "OK",
+    "exit": "Thoát"
   },
   "languages": {
     "en": "Tiếng Anh",
@@ -21,5 +19,16 @@
     "error_title": "Không thể khởi động",
     "error_message": "My Look Planner không thể mở cơ sở dữ liệu. Vui lòng thử lại.",
     "retry": "Thử lại"
-    }
+  },
+  "navigation": {
+    "planner": "Kế hoạch",
+    "collection": "Bộ sưu tập",
+    "history": "Lịch sử",
+    "statistics": "Thống kê",
+    "settings": "Cài đặt"
+  },
+    "exit_confirmation": {
+    "title": "Thoát My Look Planner?",
+    "message": "Bạn có chắc chắn muốn thoát ứng dụng không?"
+  }
 }

@@ -11,7 +11,7 @@ import 'package:my_look_planner/app/app.dart';
 import 'package:my_look_planner/data/database/app_database.dart';
 import 'package:my_look_planner/data/database/database_schema.dart';
 
-import 'package:my_look_planner/screens/foundation_screen.dart';
+import 'package:my_look_planner/app/application_shell.dart';
 import 'package:my_look_planner/screens/startup_error_screen.dart';
 
 import 'package:my_look_planner/settings/settings_metadata_keys.dart';
@@ -117,7 +117,7 @@ void main() {
 
     expect(find.byType(MyLookPlannerApp), findsOneWidget);
 
-    expect(find.byType(FoundationScreen), findsOneWidget);
+    expect(find.byType(ApplicationShell), findsOneWidget);
 
     expect(find.byType(StartupErrorScreen), findsNothing);
 
@@ -135,7 +135,7 @@ void main() {
 
     expect(find.byType(MyLookPlannerApp), findsNothing);
 
-    expect(find.byType(FoundationScreen), findsNothing);
+    expect(find.byType(ApplicationShell), findsNothing);
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
 
@@ -497,7 +497,7 @@ void main() {
 
     expectReady(database);
 
-    final context = tester.element(find.byType(FoundationScreen));
+    final context = tester.element(find.byType(ApplicationShell));
 
     final injectedDatabase = context.read<AppDatabase>();
 
